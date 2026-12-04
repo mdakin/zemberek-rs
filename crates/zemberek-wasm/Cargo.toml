@@ -1,0 +1,22 @@
+[package]
+name = "zemberek-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "WebAssembly zero-copy worker entrypoint & binary IPC protocol for Zemberek (.zmbk)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zemberek-pack = { path = "../zemberek-pack", version = "0.2.0" }
+zemberek-core = { path = "../zemberek-core", version = "0.2.0" }
+zemberek-tok = { path = "../zemberek-tok", version = "0.2.0" }
+zemberek-morph = { path = "../zemberek-morph", version = "0.2.0" }
+zemberek-disambig = { path = "../zemberek-disambig", version = "0.2.0" }
+zemberek-spell = { path = "../zemberek-spell", version = "0.2.0" }
+zemberek-deasc = { path = "../zemberek-deasc", version = "0.2.0" }
+zemberek-norm = { path = "../zemberek-norm", version = "0.2.0" }

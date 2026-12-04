@@ -1,0 +1,11 @@
+/target/
+/testdata/*.zmbk
+/testdata/*_parity.bin
+/testdata/step0_expected.tsv
+/testdata/step1_parity.tsv
+/testdata/step1_core_parity.tsv
+/testdata/step1_tok_parity.tsv
+/packages/*/node_modules/
+/packages/*/dist/
+/*.tgz
+/*.zip

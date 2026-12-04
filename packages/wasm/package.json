@@ -1,0 +1,40 @@
+{
+  "name": "@zemberek/wasm",
+  "version": "0.2.0",
+  "description": "Zero-dependency WebAssembly Turkish NLP client (morphology, disambiguation, spellchecking, deasciification, contextual normalization) powered by zemberek-rs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mdakin/zemberek-rs.git",
+    "directory": "packages/wasm"
+  },
+  "keywords": [
+    "turkish",
+    "zemberek",
+    "nlp",
+    "wasm",
+    "spellcheck",
+    "deasciifier",
+    "morphology"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}

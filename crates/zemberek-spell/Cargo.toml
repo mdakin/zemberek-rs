@@ -1,0 +1,15 @@
+[package]
+name = "zemberek-spell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Error-tolerant Turkish Stem+Ending CSR spellchecker ranked by CleanWordLm for Zemberek."
+
+[dependencies]
+zemberek-pack = { path = "../zemberek-pack", version = "0.2.0" }
+zemberek-core = { path = "../zemberek-core", version = "0.2.0" }
+zemberek-tok = { path = "../zemberek-tok", version = "0.2.0" }
+zemberek-morph = { path = "../zemberek-morph", version = "0.2.0" }

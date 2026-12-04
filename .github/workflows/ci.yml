@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy & build Rust workspace + Wasm
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo build --workspace --release
+          cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: packages/wasm/package-lock.json
+
+      - name: Build & typecheck @zemberek/wasm TypeScript SDK
+        working-directory: packages/wasm
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
