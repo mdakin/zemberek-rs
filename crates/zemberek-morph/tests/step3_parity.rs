@@ -464,4 +464,135 @@ fn step3_materialized_fst_10k_sentences_3modes_generator_and_speed_parity() {
         tok_per_sec_formal >= 150_000.0,
         "Uncached Formal throughput {tok_per_sec_formal:.0} tok/s is below 150,000 tok/s gate"
     );
+
+    // 8. Regression checks for zemberek-nlp 0.21..0.22 morphology & lexicon catch-up
+    let has_long = |m: &TurkishMorphology<'_>, w: &str, expected: &str, sc: &mut AnalyzerScratch| {
+        let wa = m.analyze_word(w, None, sc);
+        wa.analyses
+            .iter()
+            .any(|a| a.format_long(&m.graph, &m.fst) == expected)
+    };
+
+    // #494: P3sgWithoutS (camii/sanayii), değillerdi/yoklardı/varlardı, öpmek
+    assert!(has_long(
+        &morph_formal,
+        "camii",
+        "[cami:Noun] cami:Noun+A3sg+i:P3sg",
+        &mut scratch
+    ));
+    assert!(has_long(
+        &morph_formal,
+        "sanayiine",
+        "[sanayi:Noun] sanayi:Noun+A3sg+i:P3sg+ne:Dat",
+        &mut scratch
+    ));
+    assert!(!morph_formal
+        .analyze_word("sanayicii", None, &mut scratch)
+        .is_correct());
+    assert!(has_long(
+        &morph_formal,
+        "değillerdi",
+        "[değil:Verb] değil:Verb+Neg+Pres+ler:A3pl+di:Past",
+        &mut scratch
+    ));
+    assert!(has_long(
+        &morph_formal,
+        "yoklardı",
+        "[yok:Adj] yok:Adj|Zero→Verb+Pres+lar:A3pl+dı:Past",
+        &mut scratch
+    ));
+    assert!(has_long(
+        &morph_formal,
+        "varlardı",
+        "[var:Adj] var:Adj|Zero→Verb+Pres+lar:A3pl+dı:Past",
+        &mut scratch
+    ));
+    assert!(has_long(
+        &morph_formal,
+        "öptü",
+        "[öpmek:Verb] öp:Verb+tü:Past+A3sg",
+        &mut scratch
+    ));
+    assert!(!morph_formal
+        .analyze_word("öptü", None, &mut scratch)
+        .analyses
+        .iter()
+        .any(|a| a.format_long(&morph_formal.graph, &morph_formal.fst).contains("Recip")));
+
+    // #432 + #500: NounConsInsert_n on Boğaziçi/Marmaraereğlisi, CompoundP3sgRoot ghost blocking, ImplicitPlural P3sg
+    assert!(has_long(
+        &morph_formal,
+        "Boğaziçi'ne",
+        "[Boğaziçi:Noun,Prop] boğaziçi:Noun+A3sg+ne:Dat",
+        &mut scratch
+    ));
+    assert!(has_long(
+        &morph_formal,
+        "Marmaraereğlisi'ne",
+        "[Marmaraereğlisi:Noun,Prop] marmaraereğlisi:Noun+A3sg+ne:Dat",
+        &mut scratch
+    ));
+    assert!(!morph_formal
+        .analyze_word("Boğaziçi'ye", None, &mut scratch)
+        .analyses
+        .iter()
+        .any(|a| !a.is_unknown() && !a.is_runtime(&morph_formal.graph)));
+    assert!(!morph_formal
+        .analyze_word("balköpük", None, &mut scratch)
+        .is_correct());
+    assert!(has_long(
+        &morph_formal,
+        "esamesi",
+        "[esame:Noun] esame:Noun+A3pl+si:P3sg",
+        &mut scratch
+    ));
+
+    // #467 + #501: Unicode apostrophes in OOV/numerals/Roman numerals + digits in apostrophe stems
+    assert!(morph_formal
+        .analyze_word("IV’te", None, &mut scratch)
+        .is_correct());
+    assert!(morph_formal
+        .analyze_word("14’te", None, &mut scratch)
+        .is_correct());
+    assert!(morph_formal
+        .analyze_word("H2O'ya", None, &mut scratch)
+        .is_correct());
+
+    // #476: apostrophe stems matching ignoring diacritics
+    assert!(morph_ascii_informal
+        .analyze_word("Istanbul'da", None, &mut scratch)
+        .is_correct());
+
+    // #472: intrinsic root-final ğ preserved in get_lemmas across derivations
+    let wa_dag = morph_formal.analyze_word("dağlık", None, &mut scratch);
+    let dag_lemmas: Vec<Vec<String>> = wa_dag
+        .analyses
+        .iter()
+        .map(|a| a.get_lemmas(&morph_formal.graph))
+        .collect();
+    assert!(
+        dag_lemmas.iter().any(|ls| ls.iter().any(|l| l == "dağ") && !ls.iter().any(|l| l == "dak")),
+        "Intrinsic ğ should be preserved in lemmas: {dag_lemmas:?}"
+    );
+
+    // #486: WordAnalysisSurfaceFormatter doesn't force apostrophe on common nouns & formats abbrv/clock/LocaleEn
+    let wa_evde = morph_formal.analyze_word("evde", None, &mut scratch);
+    assert_eq!(
+        WordAnalysisSurfaceFormatter::format(&wa_evde.analyses[0], &morph_formal.graph, Some("'")),
+        "evde"
+    );
+    let wa_clock = morph_formal.analyze_word("14.00'te", None, &mut scratch);
+    let clock_sa = wa_clock
+        .analyses
+        .iter()
+        .find(|a| a.item.secondary_pos(&morph_formal.graph) == zemberek_core::SecondaryPos::Clock)
+        .expect("clock analysis");
+    assert_eq!(
+        WordAnalysisSurfaceFormatter::format(clock_sa, &morph_formal.graph, None),
+        "14.00'te"
+    );
+    assert_eq!(
+        WordAnalysisSurfaceFormatter::guess_case("TBMM’de"),
+        CaseType::UpperCaseRootLowerCaseEnding
+    );
 }

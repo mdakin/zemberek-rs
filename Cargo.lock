@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "zemberek-core"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "zemberek-deasc"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-morph",
@@ -17,7 +17,7 @@ dependencies = [
 
 [[package]]
 name = "zemberek-disambig"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-morph",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "zemberek-morph"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-pack",
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "zemberek-norm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-deasc",
@@ -47,11 +47,11 @@ dependencies = [
 
 [[package]]
 name = "zemberek-pack"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "zemberek-spell"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-morph",
@@ -61,14 +61,14 @@ dependencies = [
 
 [[package]]
 name = "zemberek-tok"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
 ]
 
 [[package]]
 name = "zemberek-wasm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "zemberek-core",
  "zemberek-deasc",

@@ -360,16 +360,23 @@ impl SingleAnalysis {
 
         if self.group_boundaries.len() > 1 {
             let mut prev_stem = group_surface_form(self.group_slice(0));
+            let mut trailing_soft_g_voiced = false;
             if prev_stem != item_root && prev_stem.ends_with('ğ') {
                 prev_stem.pop();
                 prev_stem.push('k');
             }
             for i in 1..self.group_boundaries.len() {
                 let ig = self.group_slice(i);
-                let mut stem = String::with_capacity(prev_stem.len() + ig[0].surface.len());
+                let surface = ig[0].surface.as_str();
+                let stem_soft_g_voiced = if surface.is_empty() {
+                    trailing_soft_g_voiced
+                } else {
+                    surface.ends_with('ğ')
+                };
+                let mut stem = String::with_capacity(prev_stem.len() + surface.len());
                 stem.push_str(&prev_stem);
-                stem.push_str(&ig[0].surface);
-                if stem.ends_with('ğ') {
+                stem.push_str(surface);
+                if stem_soft_g_voiced && stem.ends_with('ğ') {
                     stem.pop();
                     stem.push('k');
                 }
@@ -377,7 +384,13 @@ impl SingleAnalysis {
                     lemmas.push(stem);
                 }
                 if i + 1 < self.group_boundaries.len() {
-                    prev_stem.push_str(&group_surface_form(ig));
+                    let ig_surf = group_surface_form(ig);
+                    trailing_soft_g_voiced = if ig_surf.is_empty() {
+                        trailing_soft_g_voiced
+                    } else {
+                        ig_surf == surface && surface.ends_with('ğ')
+                    };
+                    prev_stem.push_str(&ig_surf);
                 }
             }
         }
@@ -502,45 +515,60 @@ impl WordAnalysisSurfaceFormatter {
         graph: &LexiconGraph<'_>,
         apostrophe: Option<&str>,
     ) -> String {
+        let quote = Self::apostrophe_required(analysis, graph);
+        let base = Self::base_form(analysis, graph, quote);
         let ending = analysis.ending();
-        let req_apos = Self::apostrophe_required(analysis, graph);
-        if apostrophe.is_some() || req_apos {
-            let apos = apostrophe.unwrap_or("'");
-            let norm_lemma = analysis.item.normalized_lemma(graph);
-            if !ending.is_empty() {
-                let mut s = String::with_capacity(norm_lemma.len() + apos.len() + ending.len());
-                s.push_str(&norm_lemma);
-                s.push_str(apos);
-                s.push_str(&ending);
-                s
-            } else {
-                norm_lemma.into_owned()
-            }
-        } else if analysis
-            .item
-            .root_attrs(graph)
-            .contains(RootAttribute::NoQuote)
+        Self::join(&base, &ending, quote, apostrophe)
+    }
+
+    fn base_form<'a>(
+        analysis: &'a SingleAnalysis,
+        graph: &'a LexiconGraph<'a>,
+        quote: bool,
+    ) -> Cow<'a, str> {
+        if quote
+            || analysis
+                .item
+                .root_attrs(graph)
+                .contains(RootAttribute::NoQuote)
         {
-            let norm_lemma = analysis.item.normalized_lemma(graph);
-            let mut s = String::with_capacity(norm_lemma.len() + ending.len());
-            s.push_str(&norm_lemma);
-            s.push_str(&ending);
+            analysis.item.normalized_lemma(graph)
+        } else {
+            Cow::Borrowed(analysis.stem())
+        }
+    }
+
+    fn join(base: &str, ending: &str, quote: bool, apostrophe: Option<&str>) -> String {
+        if ending.is_empty() {
+            return String::from(base);
+        }
+        if quote {
+            let apos = apostrophe.unwrap_or("'");
+            let mut s = String::with_capacity(base.len() + apos.len() + ending.len());
+            s.push_str(base);
+            s.push_str(apos);
+            s.push_str(ending);
             s
         } else {
-            let mut s = String::with_capacity(analysis.stem().len() + ending.len());
-            s.push_str(analysis.stem());
-            s.push_str(&ending);
+            let mut s = String::with_capacity(base.len() + ending.len());
+            s.push_str(base);
+            s.push_str(ending);
             s
         }
     }
 
     fn apostrophe_required(analysis: &SingleAnalysis, graph: &LexiconGraph<'_>) -> bool {
+        let attrs = analysis.item.root_attrs(graph);
+        if attrs.contains(RootAttribute::NoQuote) {
+            return false;
+        }
         let spos = analysis.item.secondary_pos(graph);
         let ppos = analysis.item.primary_pos(graph);
-        let attrs = analysis.item.root_attrs(graph);
-        (spos == SecondaryPos::ProperNoun && !attrs.contains(RootAttribute::NoQuote))
-            || (ppos == PrimaryPos::Numeral && attrs.contains(RootAttribute::Runtime))
+        spos == SecondaryPos::ProperNoun
+            || spos == SecondaryPos::Abbreviation
             || spos == SecondaryPos::Date
+            || spos == SecondaryPos::Clock
+            || (ppos == PrimaryPos::Numeral && attrs.contains(RootAttribute::Runtime))
     }
 
     pub fn format_to_case(
@@ -553,52 +581,40 @@ impl WordAnalysisSurfaceFormatter {
             .item
             .root_attrs(graph)
             .contains(RootAttribute::LocaleEn);
+        let quote = Self::apostrophe_required(analysis, graph);
+        let base = Self::base_form(analysis, graph, quote);
+        let ending = analysis.ending();
         match case_type {
-            CaseType::DefaultCase => Self::format(analysis, graph, apostrophe),
+            CaseType::DefaultCase => Self::join(&base, &ending, quote, apostrophe),
             CaseType::LowerCase => {
-                let base = Self::format(analysis, graph, apostrophe);
-                if locale_en {
+                let base_low = if locale_en {
                     to_lower_en(&base)
                 } else {
                     TurkishAlphabet::to_lower_tr(&base)
-                }
+                };
+                let ending_low = TurkishAlphabet::to_lower_tr(&ending);
+                Self::join(&base_low, &ending_low, quote, apostrophe)
             }
             CaseType::UpperCase => {
-                let base = Self::format(analysis, graph, apostrophe);
-                if locale_en {
+                let base_up = if locale_en {
                     to_upper_en(&base)
                 } else {
                     TurkishAlphabet::to_upper_tr(&base)
-                }
+                };
+                let ending_up = TurkishAlphabet::to_upper_tr(&ending);
+                Self::join(&base_up, &ending_up, quote, apostrophe)
             }
             CaseType::TitleCase => {
-                TurkishAlphabet::capitalize_tr(&Self::format(analysis, graph, apostrophe))
+                TurkishAlphabet::capitalize_tr(&Self::join(&base, &ending, quote, apostrophe))
             }
             CaseType::UpperCaseRootLowerCaseEnding => {
-                let ending = analysis.ending();
                 let norm_lemma = analysis.item.normalized_lemma(graph);
                 let lemma_upper = if locale_en {
                     to_upper_en(&norm_lemma)
                 } else {
                     TurkishAlphabet::to_upper_tr(&norm_lemma)
                 };
-                if ending.is_empty() {
-                    return lemma_upper;
-                }
-                if apostrophe.is_some() || Self::apostrophe_required(analysis, graph) {
-                    let apos = apostrophe.unwrap_or("'");
-                    let mut out =
-                        String::with_capacity(lemma_upper.len() + apos.len() + ending.len());
-                    out.push_str(&lemma_upper);
-                    out.push_str(apos);
-                    out.push_str(&ending);
-                    out
-                } else {
-                    let mut out = String::with_capacity(lemma_upper.len() + ending.len());
-                    out.push_str(&lemma_upper);
-                    out.push_str(&ending);
-                    out
-                }
+                Self::join(&lemma_upper, &ending, quote, apostrophe)
             }
             CaseType::MixedCase => String::new(),
         }
@@ -655,11 +671,12 @@ impl WordAnalysisSurfaceFormatter {
         if first_upper && letter_count == lower_count + 1 {
             return CaseType::TitleCase;
         }
-        if input.find('\'').is_some_and(|ap| {
+        let normalized = TurkishAlphabet::normalize_apostrophe(input);
+        if normalized.rfind('\'').is_some_and(|ap| {
             ap > 0
-                && ap + 1 < input.len()
-                && Self::guess_case(&input[..ap]) == CaseType::UpperCase
-                && Self::guess_case(&input[ap + 1..]) == CaseType::LowerCase
+                && ap + 1 < normalized.len()
+                && Self::guess_case(&normalized[..ap]) == CaseType::UpperCase
+                && Self::guess_case(&normalized[ap + 1..]) == CaseType::LowerCase
         }) {
             return CaseType::UpperCaseRootLowerCaseEnding;
         }

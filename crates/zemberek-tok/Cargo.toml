@@ -9,4 +9,4 @@ categories.workspace = true
 description = "Zero-regex Turkish tokenizer, sentence boundary extractor, detokenizer, and UTF-8/UTF-16 span utilities."
 
 [dependencies]
-zemberek-core = { path = "../zemberek-core", version = "0.2.0" }
+zemberek-core = { path = "../zemberek-core", version = "0.2.1" }

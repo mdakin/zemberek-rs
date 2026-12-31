@@ -4,6 +4,95 @@ use crate::{cast_ref, cast_slice, PackError, Pod};
 pub const HASH_MULTIPLIER: u32 = 16_777_619;
 pub const INITIAL_HASH_SEED: u32 = 0x811C_9DC5;
 
+pub const MPHF_I16_FORMAT_MULTI_LEVEL: u32 = 0;
+pub const MPHF_I16_FORMAT_COMPACT: u32 = 1;
+
+const COMPACT_P1: u64 = 0x9E37_79B9_7F4A_7C15;
+const COMPACT_LEN_MIX: u64 = 0x517C_C1B7_2722_0A95;
+
+#[inline]
+const fn compact_mix64(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[inline]
+const fn compact_mix32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x85EB_CA6B);
+    x ^= x >> 13;
+    x = x.wrapping_mul(0xC2B2_AE35);
+    x ^ (x >> 16)
+}
+
+#[inline]
+const fn fast_range(hash: u32, range: u32) -> usize {
+    (((hash as u64) * (range as u64)) >> 32) as usize
+}
+
+/// Bit-exact port of `CompactMphf.hash64(p1, ...)` over UTF-8 `&str` segments without allocating.
+#[inline]
+pub fn compact_hash64_str_parts(parts: &[&str]) -> u64 {
+    let mut h: u64 = 0;
+    let mut u16_len: u64 = 0;
+    let mut u16_buf = [0u16; 2];
+    for &part in parts {
+        if part.is_ascii() {
+            for &b in part.as_bytes() {
+                h = h.wrapping_mul(COMPACT_P1).wrapping_add(b as u64);
+            }
+            u16_len += part.len() as u64;
+        } else {
+            for ch in part.chars() {
+                if (ch as u32) <= 0xFFFF {
+                    h = h.wrapping_mul(COMPACT_P1).wrapping_add(ch as u64);
+                    u16_len += 1;
+                } else {
+                    for &u in ch.encode_utf16(&mut u16_buf).iter() {
+                        h = h.wrapping_mul(COMPACT_P1).wrapping_add(u as u64);
+                        u16_len += 1;
+                    }
+                }
+            }
+        }
+    }
+    compact_mix64(h ^ u16_len.wrapping_mul(COMPACT_LEN_MIX))
+}
+
+/// Computes `(CompactMphf.hash64(parts), java String.hashCode() as u32)` in one zero-alloc pass.
+#[inline]
+pub fn compact_sig_and_java_hc(parts: &[&str]) -> (u64, u32) {
+    let mut h: u64 = 0;
+    let mut jh: i32 = 0;
+    let mut u16_len: u64 = 0;
+    let mut u16_buf = [0u16; 2];
+    for &part in parts {
+        if part.is_ascii() {
+            for &b in part.as_bytes() {
+                h = h.wrapping_mul(COMPACT_P1).wrapping_add(b as u64);
+                jh = jh.wrapping_mul(31).wrapping_add(b as i32);
+            }
+            u16_len += part.len() as u64;
+        } else {
+            for ch in part.chars() {
+                if (ch as u32) <= 0xFFFF {
+                    h = h.wrapping_mul(COMPACT_P1).wrapping_add(ch as u64);
+                    jh = jh.wrapping_mul(31).wrapping_add(ch as i32);
+                    u16_len += 1;
+                } else {
+                    for &u in ch.encode_utf16(&mut u16_buf).iter() {
+                        h = h.wrapping_mul(COMPACT_P1).wrapping_add(u as u64);
+                        jh = jh.wrapping_mul(31).wrapping_add(u as i32);
+                        u16_len += 1;
+                    }
+                }
+            }
+        }
+    }
+    (compact_mix64(h ^ u16_len.wrapping_mul(COMPACT_LEN_MIX)), jh as u32)
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct QwtSectionHeader {
@@ -327,10 +416,70 @@ pub struct MphfI16Header {
 const _: () = assert!(size_of::<MphfI16Header>() == 24);
 unsafe impl Pod for MphfI16Header {}
 
-/// Zero-copy view over a `MultiLevelMphf` + 27-bit fingerprint + `i16` fixed-point weight table.
+/// Zero-copy `CompactMphf` view mapped directly over aligned `.zmbk` slices.
+///
+/// Uses `MphfLevelDesc`: `failed_offset`/`failed_len` store each spilled level's `remap` slice
+/// (empty on level 0), and `_pad` stores `level_salt`.
+#[derive(Clone, Copy, Debug)]
+pub struct CompactMphfView<'a> {
+    levels: &'a [MphfLevelDesc],
+    remap_pool: &'a [u32],
+    seeds_pool: &'a [u8],
+}
+
+impl<'a> CompactMphfView<'a> {
+    #[inline]
+    pub fn size(&self) -> usize {
+        self.levels.first().map_or(0, |l| l.key_amount as usize)
+    }
+
+    #[inline]
+    pub fn get_from_signature(&self, signature: u64) -> u32 {
+        if self.levels.is_empty() {
+            return 0;
+        }
+        let h0 = signature as u32;
+        let h1 = ((signature >> 32) as u32) | 1;
+
+        let l0 = &self.levels[0];
+        let b0 = fast_range(h0, l0.bucket_amount);
+        let s0 = self.seeds_pool[l0.seeds_offset as usize + b0] as u32;
+        if s0 != 0 {
+            return fast_range(compact_mix32(h0.wrapping_add(s0.wrapping_mul(h1))), l0.key_amount)
+                as u32;
+        }
+
+        for li in &self.levels[1..] {
+            let salt = li._pad;
+            let bi = fast_range(compact_mix32(h0 ^ salt), li.bucket_amount);
+            let s = self.seeds_pool[li.seeds_offset as usize + bi] as u32;
+            if s != 0 {
+                let slot = fast_range(
+                    compact_mix32(
+                        h0.wrapping_add(s.wrapping_mul(h1))
+                            .wrapping_add(salt),
+                    ),
+                    li.key_amount,
+                );
+                return self.remap_pool[li.failed_offset as usize + slot];
+            }
+        }
+        0
+    }
+
+    #[inline]
+    pub fn get_str_parts(&self, parts: &[&str]) -> u32 {
+        self.get_from_signature(compact_hash64_str_parts(parts))
+    }
+}
+
+/// Zero-copy view over a `MultiLevelMphf` (format 0, 27-bit FP) or `CompactMphf` (format 1, 32-bit FP)
+/// + `i16` fixed-point weight table.
 #[derive(Clone, Copy, Debug)]
 pub struct MphfI16WeightTableView<'a> {
     mphf: MultiLevelMphfView<'a>,
+    compact_mphf: CompactMphfView<'a>,
+    is_compact: bool,
     scale: f32,
     fingerprints: &'a [u32],
     qweights: &'a [i16],
@@ -339,6 +488,11 @@ pub struct MphfI16WeightTableView<'a> {
 impl<'a> MphfI16WeightTableView<'a> {
     pub fn from_section_bytes(bytes: &'a [u8]) -> Result<Self, PackError> {
         let hdr = cast_ref::<MphfI16Header>(bytes)?;
+        let is_compact = match hdr.reserved {
+            MPHF_I16_FORMAT_MULTI_LEVEL => false,
+            MPHF_I16_FORMAT_COMPACT => true,
+            _ => return Err(PackError::MalformedSection),
+        };
         let count = hdr.count as usize;
         let level_count = hdr.level_count as usize;
         let total_failed = hdr.total_failed_u32 as usize;
@@ -377,12 +531,53 @@ impl<'a> MphfI16WeightTableView<'a> {
         }
         let seeds_pool = &bytes[cursor..seeds_end];
 
+        for (i, lvl) in levels.iter().enumerate() {
+            if lvl.bucket_amount == 0 || lvl.key_amount == 0 {
+                return Err(PackError::MalformedSection);
+            }
+            let s_end = (lvl.seeds_offset as usize)
+                .checked_add(lvl.bucket_amount as usize)
+                .ok_or(PackError::MalformedSection)?;
+            if s_end > seeds_pool.len() {
+                return Err(PackError::MalformedSection);
+            }
+            let f_end = (lvl.failed_offset as usize)
+                .checked_add(lvl.failed_len as usize)
+                .ok_or(PackError::MalformedSection)?;
+            if f_end > failed_pool.len() {
+                return Err(PackError::MalformedSection);
+            }
+            if is_compact {
+                if i > 0 && lvl.failed_len < lvl.key_amount {
+                    return Err(PackError::MalformedSection);
+                }
+            } else if i > 0 && levels[i - 1].failed_len < lvl.key_amount {
+                return Err(PackError::MalformedSection);
+            }
+        }
+        if count > 0 && levels.first().map_or(0, |l| l.key_amount as usize) != count {
+            return Err(PackError::MalformedSection);
+        }
+        if is_compact {
+            for &remapped in failed_pool {
+                if (remapped as usize) >= count {
+                    return Err(PackError::MalformedSection);
+                }
+            }
+        }
+
         Ok(Self {
             mphf: MultiLevelMphfView {
                 levels,
                 failed_pool,
                 seeds_pool,
             },
+            compact_mphf: CompactMphfView {
+                levels,
+                remap_pool: failed_pool,
+                seeds_pool,
+            },
+            is_compact,
             scale: hdr.scale,
             fingerprints,
             qweights,
@@ -400,8 +595,30 @@ impl<'a> MphfI16WeightTableView<'a> {
     }
 
     #[inline]
+    pub fn is_compact(&self) -> bool {
+        self.is_compact
+    }
+
+    #[inline]
     pub fn fingerprints(&self) -> &'a [u32] {
         self.fingerprints
+    }
+
+    #[inline]
+    pub fn get_with_fp32(&self, parts: &[&str], fp32: u32) -> f32 {
+        if self.qweights.is_empty() {
+            return 0.0;
+        }
+        if self.is_compact {
+            let idx = self.compact_mphf.get_str_parts(parts) as usize;
+            if self.fingerprints[idx] == fp32 {
+                (self.qweights[idx] as f32) * self.scale
+            } else {
+                0.0
+            }
+        } else {
+            self.get_with_fp27(parts, fp32 & 0x07FF_FFFF)
+        }
     }
 
     #[inline]
@@ -423,12 +640,22 @@ impl<'a> MphfI16WeightTableView<'a> {
         if self.qweights.is_empty() {
             return 0.0;
         }
-        let (init_hash, fp27) = mphf_init_and_java_fp27(parts);
-        let idx = self.mphf.get_str_parts_with_init(parts, init_hash) as usize;
-        if self.fingerprints[idx] == fp27 {
-            (self.qweights[idx] as f32) * self.scale
+        if self.is_compact {
+            let (sig, fp32) = compact_sig_and_java_hc(parts);
+            let idx = self.compact_mphf.get_from_signature(sig) as usize;
+            if self.fingerprints[idx] == fp32 {
+                (self.qweights[idx] as f32) * self.scale
+            } else {
+                0.0
+            }
         } else {
-            0.0
+            let (init_hash, fp27) = mphf_init_and_java_fp27(parts);
+            let idx = self.mphf.get_str_parts_with_init(parts, init_hash) as usize;
+            if self.fingerprints[idx] == fp27 {
+                (self.qweights[idx] as f32) * self.scale
+            } else {
+                0.0
+            }
         }
     }
 }

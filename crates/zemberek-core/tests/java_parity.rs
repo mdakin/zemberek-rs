@@ -261,4 +261,45 @@ fn turkish_alphabet_unit_edge_cases() {
     assert!(!TurkishAlphabet::strips_explicit_turkish_diacritic(
         "sıkıntı", "sikinti"
     ));
+
+    // PR #443: UNDEFINED.is_consonant(), foreign İ mapping, first_vowel target harmony
+    assert!(!zemberek_core::TurkicLetter::UNDEFINED.is_consonant());
+    assert_eq!(TurkishAlphabet::foreign_diacritics_to_turkish("Île"), "İle");
+    assert_eq!(TurkishAlphabet::foreign_diacritics_to_turkish("ÌÍÎÏ"), "İİİİ");
+    assert!(TurkishAlphabet::check_vowel_harmony_a("elma", "daki"));
+    assert!(!TurkishAlphabet::check_vowel_harmony_a("elma", "deki"));
+    assert!(TurkishAlphabet::check_vowel_harmony_i("elma", "yı"));
+    assert!(!TurkishAlphabet::check_vowel_harmony_i("elma", "yika"));
+
+    // PR #448: all-zero, trilyon/katrilyon, milyonuncu
+    assert_eq!(TurkishNumeralEndingMachine::find("00"), "sıfır");
+    assert_eq!(TurkishNumeralEndingMachine::find("000"), "sıfır");
+    assert_eq!(TurkishNumeralEndingMachine::find("1000000000000"), "trilyon");
+    assert_eq!(
+        TurkishNumeralEndingMachine::find("1000000000000000"),
+        "katrilyon"
+    );
+    assert_eq!(TurkishNumbers::get_ordinal("milyon"), Some("milyonuncu"));
+    assert_eq!(
+        TurkishNumbers::convert_ordinal_number_string("1000000.").as_deref(),
+        Some("bir milyonuncu")
+    );
+
+    // PR #480: vowelless suffix clears stale vowel/voicing/expects flags
+    let mut prev = compute_morphemic_attributes("at", PhonoMask::EMPTY);
+    prev.insert(zemberek_core::PhoneticAttribute::ExpectsVowel);
+    prev.insert(zemberek_core::PhoneticAttribute::ExpectsConsonant);
+    let after = compute_morphemic_attributes("m", prev);
+    assert!(!after.contains(zemberek_core::PhoneticAttribute::ExpectsVowel));
+    assert!(!after.contains(zemberek_core::PhoneticAttribute::ExpectsConsonant));
+    assert!(!after.contains(zemberek_core::PhoneticAttribute::FirstLetterVowel));
+    assert!(!after.contains(zemberek_core::PhoneticAttribute::LastLetterVoiceless));
+    assert!(!after.contains(zemberek_core::PhoneticAttribute::LastLetterVoicelessStop));
+    assert!(after.contains(zemberek_core::PhoneticAttribute::LastLetterVoiced));
+
+    // PR #504: digit-bearing abbreviation pronunciation
+    assert_eq!(
+        PronunciationGuesser::guess_for_abbreviation("f16"),
+        PronunciationGuesser::to_turkish_letter_pronunciations("f16")
+    );
 }

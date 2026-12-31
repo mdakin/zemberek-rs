@@ -741,6 +741,18 @@ impl<'a> SpanCandidateGenerator<'a> {
                     dynamic,
                     scratch,
                 );
+                if self.spell_checker.modern_orthography()
+                    && slot.items.iter().any(|c| {
+                        !c.norm_lower.contains(' ')
+                            && c.edit_cost <= 0.60
+                            && self.knowledge.clean_lm.unigram_count(&c.norm_lower) >= 25
+                    })
+                {
+                    slot.items.retain(|d| {
+                        (d.source_mask & crate::types::SRC_CLITIC_SPLIT) == 0
+                            || self.knowledge.clean_lm.unigram_count(d.first_word_lower()) > 0
+                    });
+                }
             }
         }
         self.prune_vulgar_drafts(&mut slot, &tok.lower, dynamic, scratch);
@@ -832,12 +844,16 @@ impl<'a> SpanCandidateGenerator<'a> {
     ) -> bool {
         let low = tok.lower.as_str();
         let clen = u16_len(low);
+        let modern = self.spell_checker.modern_orthography();
+        let is_lower_dha = modern && tok.shape == CasingShape::Lower && low == "dha";
+        let has_foreign_wxq = contains_foreign_wxq(low)
+            && !(modern && has_explicit_turkish_diacritics(low));
         if strict_known
             || tok.contains_digit()
             || !(3..=18).contains(&clen)
             || par_entry.is_some_and(|pe| pe.total_count >= 8)
-            || self.knowledge.is_known_acronym_stem(low)
-            || contains_foreign_wxq(low)
+            || (!is_lower_dha && self.knowledge.is_known_acronym_stem(low))
+            || has_foreign_wxq
             || slot.has_low_cost_morph_draft()
         {
             return false;

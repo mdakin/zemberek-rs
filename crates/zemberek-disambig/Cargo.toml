@@ -9,6 +9,6 @@ categories.workspace = true
 description = "Quantized Turkish morphological disambiguator (Trigram Viterbi, Beam-8, and Greedy decoders) for Zemberek."
 
 [dependencies]
-zemberek-core = { path = "../zemberek-core", version = "0.2.0" }
-zemberek-pack = { path = "../zemberek-pack", version = "0.2.0" }
-zemberek-morph = { path = "../zemberek-morph", version = "0.2.0" }
+zemberek-core = { path = "../zemberek-core", version = "0.2.1" }
+zemberek-pack = { path = "../zemberek-pack", version = "0.2.1" }
+zemberek-morph = { path = "../zemberek-morph", version = "0.2.1" }

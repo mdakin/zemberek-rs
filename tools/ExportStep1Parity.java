@@ -81,7 +81,8 @@ public class ExportStep1Parity {
         "kitap", "ağaç", "saat", "alkol", "kâğıt", "rüzgâr", "hükûmet", "İzmir", "Iğdır",
         "İSTANBUL", "IĞDIR", "i\u0307", "I\u0307STANBUL", "Ankara'da", "İstanbul’da",
         "göğüs", "şeker", "sıkıntı", "birkaç", "birkac", "tren", "spor", "yoğurt", "kart",
-        "türk", "kürk", "kalp", "çift", "üç", "dört", "altı", "milyon", "Café", "naïve", "señor"));
+        "türk", "kürk", "kalp", "çift", "üç", "dört", "altı", "milyon", "Café", "naïve", "señor",
+        "Île", "Ï", "Ì", "Í"));
 
     List<String> abbrs = new ArrayList<>();
     for (String line : Files.readAllLines(
@@ -141,7 +142,7 @@ public class ExportStep1Parity {
           "10", "11", "19", "20", "30", "40", "50", "60", "70", "80", "90",
           "100", "101", "110", "123", "999", "1000", "1001", "1200", "12300",
           "10000", "100000", "1000000", "2500000", "1000000000", "2026",
-          "a20", "abc", "1abc", "1000000000000", "007", "+42"
+          "a20", "abc", "1abc", "1000000000000", "1000000000000000", "007", "+42"
       };
       for (String ns : numInputs) {
         String endWord = endingMachine.find(ns);
@@ -164,7 +165,7 @@ public class ExportStep1Parity {
         coreCount++;
       }
 
-      String[] ordInputs = {"0", "1.", "2.", "3", "4.", "6.", "10.", "20.", "100.", "1000.", "2026."};
+      String[] ordInputs = {"0", "1.", "2.", "3", "4.", "6.", "10.", "20.", "100.", "1000.", "1000000.", "2026."};
       for (String oi : ordInputs) {
         bw.write("NUMORD\t" + esc(oi) + "\t" + esc(TurkishNumbers.convertOrdinalNumberString(oi)) + "\n");
         coreCount++;

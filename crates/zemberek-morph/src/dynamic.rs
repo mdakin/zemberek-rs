@@ -196,11 +196,22 @@ impl DynamicStemTrie {
         }
 
         let pron = if let Some(cp) = custom_pron {
-            TurkishAlphabet::normalize_circumflex(&TurkishAlphabet::to_lower_tr(cp))
+            let low_cp = TurkishAlphabet::to_lower_tr(cp);
+            let stripped_cp = if primary_pos == PrimaryPos::Verb
+                && low_cp.chars().count() > 3
+                && (low_cp.ends_with("mak") || low_cp.ends_with("mek"))
+            {
+                &low_cp[..low_cp.len() - 3]
+            } else {
+                low_cp.as_str()
+            };
+            TurkishAlphabet::normalize_circumflex(stripped_cp)
         } else if secondary_pos == SecondaryPos::Abbreviation {
             PronunciationGuesser::guess_for_abbreviation(&root)
         } else if TurkishAlphabet::contains_vowel(&root) {
             PronunciationGuesser::replace_english_specific_chars(&root)
+        } else if secondary_pos == SecondaryPos::ProperNoun && root.contains('y') {
+            PronunciationGuesser::replace_english_specific_chars(&root).replace('y', "i")
         } else {
             PronunciationGuesser::to_turkish_letter_pronunciations(&root)
         };
@@ -449,6 +460,33 @@ fn root_surface_id_of(surf: &str) -> u8 {
     }
 }
 
+fn is_compound_monosyllabic_verb_stem(stem: &str) -> bool {
+    stem.ends_with("ol")
+        || stem.ends_with("gel")
+        || stem.ends_with("kal")
+        || stem.ends_with("gör")
+        || stem.ends_with("bul")
+        || matches!(
+            stem,
+            "başvur"
+                | "dışavur"
+                | "usavur"
+                | "elver"
+                | "sözver"
+                | "yerver"
+                | "boşver"
+                | "koyver"
+                | "koyuver"
+                | "salıver"
+                | "deyiver"
+                | "devral"
+                | "feyzal"
+                | "satınal"
+                | "yeral"
+                | "yapadur"
+        )
+}
+
 fn infer_morphemic_attributes(
     word: &str,
     primary_pos: PrimaryPos,
@@ -476,11 +514,15 @@ fn infer_morphemic_attributes(
             if last == 'l' {
                 attrs.insert(RootAttribute::PassiveIn);
             }
-            if last_vowel || ((last == 'l' || last == 'r') && vowel_count > 1) {
+            if last_vowel
+                || ((last == 'l' || last == 'r')
+                    && vowel_count > 1
+                    && !is_compound_monosyllabic_verb_stem(word))
+            {
                 attrs.insert(RootAttribute::CausativeT);
             }
         }
-        PrimaryPos::Noun | PrimaryPos::Adjective | PrimaryPos::Duplicator => {
+        PrimaryPos::Noun | PrimaryPos::Adjective | PrimaryPos::Duplicator | PrimaryPos::Numeral => {
             if vowel_count > 1
                 && TurkishAlphabet::is_stop_consonant(last)
                 && secondary_pos != SecondaryPos::ProperNoun
@@ -490,7 +532,7 @@ fn infer_morphemic_attributes(
             {
                 attrs.insert(RootAttribute::Voicing);
             }
-            if word.ends_with("nk") || word.ends_with("og") {
+            if word.ends_with("nk") || (word.ends_with("og") && vowel_count > 1) {
                 if !attrs.contains(RootAttribute::NoVoicing)
                     && secondary_pos != SecondaryPos::ProperNoun
                     && secondary_pos != SecondaryPos::Abbreviation
@@ -520,6 +562,9 @@ fn resolve_dynamic_root_slot(
     if attrs.contains(RootAttribute::Reflexive) {
         return root_slot::V_IMPLICIT_REFLEX_ROOT_S;
     }
+    if attrs.contains(RootAttribute::CompoundP3sgRoot) {
+        return root_slot::NOUN_COMPOUND_ROOT_S;
+    }
     match primary_pos {
         PrimaryPos::Noun => match secondary_pos {
             SecondaryPos::ProperNoun
@@ -529,13 +574,7 @@ fn resolve_dynamic_root_slot(
             | SecondaryPos::Mention => root_slot::NOUN_PROPER_S,
             SecondaryPos::Abbreviation => root_slot::NOUN_ABBRV_S,
             SecondaryPos::Emoticon | SecondaryPos::RomanNumeral => root_slot::NOUN_NO_SUFFIX_S,
-            _ => {
-                if attrs.contains(RootAttribute::CompoundP3sgRoot) {
-                    root_slot::NOUN_COMPOUND_ROOT_S
-                } else {
-                    root_slot::NOUN_S
-                }
-            }
+            _ => root_slot::NOUN_S,
         },
         PrimaryPos::Adjective => root_slot::ADJECTIVE_ROOT_ST,
         PrimaryPos::Verb => root_slot::VERB_ROOT_S,
@@ -629,6 +668,9 @@ fn build_stem_transitions(
         let tmp: String = mod_pron_chars.iter().collect();
         if TurkishAlphabet::contains_vowel(&tmp) {
             mod_phono = compute_morphemic_attributes(&tmp, PhonoMask::EMPTY);
+        } else {
+            mod_phono.remove(PhoneticAttribute::LastLetterVowel);
+            mod_phono.insert(PhoneticAttribute::LastLetterConsonant);
         }
         mod_phono.insert(PhoneticAttribute::LastLetterDropped);
     }

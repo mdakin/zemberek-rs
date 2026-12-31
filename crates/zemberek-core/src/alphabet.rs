@@ -47,7 +47,7 @@ impl TurkicLetter {
 
     #[inline]
     pub const fn is_consonant(self) -> bool {
-        !self.is_vowel()
+        !self.is_vowel() && self.is_defined()
     }
 
     #[inline]
@@ -510,7 +510,7 @@ impl TurkishAlphabet {
             let mapped = match c {
                 'À'..='Å' => 'A',
                 'È'..='Ë' => 'E',
-                'Ì'..='Ï' => 'I',
+                'Ì'..='Ï' => 'İ',
                 'Ñ' => 'N',
                 'Ò'..='Õ' => 'O',
                 'Ù'..='Û' => 'U',
@@ -661,13 +661,13 @@ impl TurkishAlphabet {
     /// Matches `TurkishAlphabet.checkVowelHarmonyA(CharSequence, CharSequence)`.
     #[inline]
     pub fn check_vowel_harmony_a(source: &str, target: &str) -> bool {
-        Self::check_vowel_harmony_a_letters(Self::last_vowel(source), Self::last_vowel(target))
+        Self::check_vowel_harmony_a_letters(Self::last_vowel(source), Self::first_vowel(target))
     }
 
     /// Matches `TurkishAlphabet.checkVowelHarmonyI(CharSequence, CharSequence)`.
     #[inline]
     pub fn check_vowel_harmony_i(source: &str, target: &str) -> bool {
-        Self::check_vowel_harmony_i_letters(Self::last_vowel(source), Self::last_vowel(target))
+        Self::check_vowel_harmony_i_letters(Self::last_vowel(source), Self::first_vowel(target))
     }
 
     pub fn equals_ignore_diacritics(s1: &str, s2: &str) -> bool {

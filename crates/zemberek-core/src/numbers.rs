@@ -11,15 +11,33 @@ impl TurkishNumeralEndingMachine {
     const TENS: [&'static str; 10] = [
         "", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan",
     ];
-    /// Zero-count chain matching `ROOT -> SIFIR -> YUZ -> BIN_1..3 -> MILYON_1..3 -> MILYAR_1..3`.
-    const ZERO_CHAIN: [&'static str; 11] = [
-        "sıfır", "yüz", "bin", "bin", "bin", "milyon", "milyon", "milyon", "milyar", "milyar",
+    /// Zero-count chain matching `ROOT -> SIFIR -> YUZ -> BIN_1..3 -> MILYON_1..3 -> MILYAR_1..3 -> TRILYON_1..3 -> KATRILYON_1..3`.
+    const ZERO_CHAIN: [&'static str; 17] = [
+        "sıfır",
+        "yüz",
+        "bin",
+        "bin",
+        "bin",
+        "milyon",
+        "milyon",
+        "milyon",
         "milyar",
+        "milyar",
+        "milyar",
+        "trilyon",
+        "trilyon",
+        "trilyon",
+        "katrilyon",
+        "katrilyon",
+        "katrilyon",
     ];
 
     /// Finds the Turkish lemma of the last pronounced word of `num_str`.
     pub fn find(num_str: &str) -> &'static str {
-        // `zero_depth`: None = ROOT, Some(0..10) = index in ZERO_CHAIN
+        if num_str.is_empty() {
+            return "";
+        }
+        // `zero_depth`: None = ROOT, Some(0..16) = index in ZERO_CHAIN
         let mut zero_depth: Option<usize> = None;
         for b in num_str.bytes().rev() {
             if !b.is_ascii_digit() {
@@ -54,7 +72,7 @@ impl TurkishNumeralEndingMachine {
             }
         }
         match zero_depth {
-            Some(depth) => Self::ZERO_CHAIN[depth],
+            Some(_) => "sıfır",
             None => "",
         }
     }
@@ -107,7 +125,7 @@ impl TurkishNumbers {
         }
     }
 
-    /// Exact match for `/tr/turkish-ordinal-numbers.txt` (including `milyonun -> milyonuncu`).
+    /// Exact match for `/tr/turkish-ordinal-numbers.txt`.
     #[inline]
     pub fn get_ordinal(word: &str) -> Option<&'static str> {
         match word {
@@ -132,7 +150,7 @@ impl TurkishNumbers {
             "doksan" => Some("doksanıncı"),
             "yüz" => Some("yüzüncü"),
             "bin" => Some("bininci"),
-            "milyonun" => Some("milyonuncu"),
+            "milyon" => Some("milyonuncu"),
             "milyar" => Some("milyarıncı"),
             "trilyon" => Some("trilyonuncu"),
             "katrilyon" => Some("katrilyonuncu"),

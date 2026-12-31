@@ -1053,6 +1053,16 @@ pub fn add_guarded_spell_candidates<'a>(
             continue;
         }
         let mut eff_edit_cost = sc.edit_cost;
+        let mut suf_prec = 0.0f32;
+        let mut src_mask = SRC_SPELLCHECK;
+        if spell_checker.modern_orthography()
+            && sc.edit_cost <= 0.51
+            && u16_len(&nl) == u16_len(low) + 1
+        {
+            eff_edit_cost = 0.24;
+            suf_prec = 0.88;
+            src_mask = crate::types::SRC_SHORTHAND | SRC_FORMAL_MORPH;
+        }
         if raw_neg_cue && morph.summarize_morph(&nl, dynamic, scratch).verb_polarity >= 0 {
             eff_edit_cost += 0.55;
         }
@@ -1060,8 +1070,8 @@ pub fn add_guarded_spell_candidates<'a>(
         slot.add_rule(
             surf,
             nl,
-            SRC_SPELLCHECK,
-            0.0,
+            src_mask,
+            suf_prec,
             eff_edit_cost,
             sc.diacritic_diffs,
         );

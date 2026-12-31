@@ -280,7 +280,7 @@ impl SecondaryPos {
     }
 }
 
-/// Root lexicon attributes, matching `zemberek.core.turkish.RootAttribute` ordinals `0..=30`.
+/// Root lexicon attributes, matching `zemberek.core.turkish.RootAttribute` ordinals `0..=31`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RootAttribute {
@@ -314,11 +314,12 @@ pub enum RootAttribute {
     Informal = 27,
     LocaleEn = 28,
     Vulgar = 29,
-    Unknown = 30,
+    P3sgWithoutS = 30,
+    Unknown = 31,
 }
 
 impl RootAttribute {
-    pub const COUNT: usize = 31;
+    pub const COUNT: usize = 32;
 
     #[inline]
     pub const fn bit(self) -> u32 {
@@ -358,7 +359,8 @@ impl RootAttribute {
             27 => Some(Self::Informal),
             28 => Some(Self::LocaleEn),
             29 => Some(Self::Vulgar),
-            30 => Some(Self::Unknown),
+            30 => Some(Self::P3sgWithoutS),
+            31 => Some(Self::Unknown),
             _ => None,
         }
     }
@@ -396,6 +398,7 @@ impl RootAttribute {
             Self::Informal => "Informal",
             Self::LocaleEn => "LocaleEn",
             Self::Vulgar => "Vulgar",
+            Self::P3sgWithoutS => "P3sgWithoutS",
             Self::Unknown => "Unknown",
         }
     }
