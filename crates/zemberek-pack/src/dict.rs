@@ -53,7 +53,7 @@ impl LemmaMode {
 pub struct PackedDictItem {
     /// `(byte_offset << 8) | (utf8_byte_len & 0xFF)` of `item.root` in `utf8_pool`.
     pub lemma_offset_len: u32,
-    /// Bitmask of `RootAttribute` ordinals (`0..30`).
+    /// Bitmask of `RootAttribute` ordinals (`0..31`).
     pub root_attrs: u32,
     /// `PrimaryPos` ordinal (`0..13`).
     pub primary_pos: u8,

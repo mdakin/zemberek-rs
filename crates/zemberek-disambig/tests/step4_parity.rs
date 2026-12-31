@@ -169,4 +169,41 @@ fn step4_quantized_disambiguator_parity_and_latency() {
         us_per_sent_beam < 100.0,
         "Disambiguation latency {us_per_sent_beam:.2} us/sent exceeds 100 us/sent gate"
     );
+
+    // PR #491 + #492: verify CompactMphf is loaded and input token casing distinguishes proper nouns
+    assert!(disambig.weights.is_compact(), "Expected CompactMphf ambiguity table");
+    let upper_sent = "Bugün Meclis gündemi oldukça yoğun.";
+    let lower_sent = "Bugün meclis gündemi oldukça yoğun.";
+    let upper_was = morph.analyze_sentence(upper_sent, None, &mut morph_scratch);
+    let lower_was = morph.analyze_sentence(lower_sent, None, &mut morph_scratch);
+    let upper_res = disambig.disambiguate(
+        &morph,
+        upper_sent,
+        upper_was,
+        DecodeMode::Viterbi,
+        &mut dis_scratch,
+    );
+    let lower_res = disambig.disambiguate(
+        &morph,
+        lower_sent,
+        lower_was,
+        DecodeMode::Viterbi,
+        &mut dis_scratch,
+    );
+    assert_eq!(
+        upper_res.word_analyses[1]
+            .best_analysis
+            .item
+            .secondary_pos(&morph.graph),
+        zemberek_core::SecondaryPos::ProperNoun,
+        "Mid-sentence capitalized 'Meclis' should disambiguate as ProperNoun"
+    );
+    assert_eq!(
+        lower_res.word_analyses[1]
+            .best_analysis
+            .item
+            .secondary_pos(&morph.graph),
+        zemberek_core::SecondaryPos::None,
+        "Mid-sentence lowercase 'meclis' should disambiguate as common Noun"
+    );
 }

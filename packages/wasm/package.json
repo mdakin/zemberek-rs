@@ -1,6 +1,6 @@
 {
   "name": "@zemberek/wasm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-dependency WebAssembly Turkish NLP client (morphology, disambiguation, spellchecking, deasciification, contextual normalization) powered by zemberek-rs.",
   "license": "Apache-2.0",
   "type": "module",

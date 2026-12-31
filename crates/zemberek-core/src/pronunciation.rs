@@ -136,6 +136,9 @@ impl PronunciationGuesser {
     }
 
     pub fn guess_for_abbreviation(input: &str) -> String {
+        if TurkishAlphabet::contains_digit(input) {
+            return Self::to_turkish_letter_pronunciation_with_digit(input);
+        }
         let chars: Vec<char> = input.chars().collect();
         let syllables = TurkishSyllableExtractor::STRICT.syllable_boundaries(input);
         let first_two_cons = chars.len() > 2

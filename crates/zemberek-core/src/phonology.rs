@@ -45,9 +45,14 @@ pub fn compute_morphemic_attributes(seq: &str, predecessor: PhonoMask) -> PhonoM
             attrs.insert(PhoneticAttribute::FirstLetterConsonant);
         }
     } else {
-        attrs = PhonoMask((predecessor.0 | NO_VOWEL_MASK)
-            & !PhoneticAttribute::LastLetterVowel.bit()
-            & !PhoneticAttribute::ExpectsConsonant.bit());
+        const NO_VOWEL_CLEAR_MASK: u32 = PhoneticAttribute::LastLetterVowel.bit()
+            | PhoneticAttribute::FirstLetterVowel.bit()
+            | PhoneticAttribute::LastLetterVoiced.bit()
+            | PhoneticAttribute::LastLetterVoiceless.bit()
+            | PhoneticAttribute::LastLetterVoicelessStop.bit()
+            | PhoneticAttribute::ExpectsConsonant.bit()
+            | PhoneticAttribute::ExpectsVowel.bit();
+        attrs = PhonoMask((predecessor.0 | NO_VOWEL_MASK) & !NO_VOWEL_CLEAR_MASK);
     }
 
     if last.is_voiceless() {

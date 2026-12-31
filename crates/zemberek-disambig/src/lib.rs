@@ -3,7 +3,6 @@
 
 extern crate alloc;
 
-use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -161,6 +160,19 @@ struct ExactCandKey {
     morph_ids: [u8; 14],
 }
 
+const CASE_NONE: u8 = 0;
+const CASE_UPPER: u8 = 1;
+const CASE_LOWER: u8 = 2;
+
+#[inline]
+fn first_char_case(surface: &str) -> u8 {
+    match surface.chars().next() {
+        Some(c) if c.is_uppercase() => CASE_UPPER,
+        Some(c) if c.is_lowercase() => CASE_LOWER,
+        _ => CASE_NONE,
+    }
+}
+
 #[inline]
 fn compute_surf_flags(sa: &SingleAnalysis, sec_pos: SecondaryPos) -> u8 {
     let stem = sa.stem();
@@ -302,8 +314,8 @@ struct CandTemplate {
     f9_prefix_hc: Option<i32>,
     f17_prefix_hc: Option<i32>,
     f15_part1_hc: Option<i32>,
-    uni_non_init: f32,
-    uni_init: f32,
+    /// Unigram scores indexed by `[CASE_NONE, CASE_UPPER non-init, CASE_LOWER, CASE_UPPER init]`.
+    uni_variants: [f32; 4],
     c10b_score: f32,
     c10c_score: f32,
     is_non_begin_verb: bool,
@@ -354,12 +366,13 @@ struct CandRef {
 
 impl CandRef {
     #[inline]
-    fn new(tpl: Rc<CandTemplate>, is_sentence_initial: bool) -> Self {
-        let uni_score = if is_sentence_initial {
-            tpl.uni_init
+    fn new(tpl: Rc<CandTemplate>, is_sentence_initial: bool, input_case: u8) -> Self {
+        let idx = if input_case == CASE_UPPER && is_sentence_initial {
+            3
         } else {
-            tpl.uni_non_init
+            input_case as usize
         };
+        let uni_score = tpl.uni_variants[idx];
         Self { tpl, uni_score }
     }
 }
@@ -384,9 +397,17 @@ const CAND_CACHE_BITS: u32 = 14; // 16,384 2-way slots
 const CAND_CACHE_SIZE: usize = 1 << CAND_CACHE_BITS;
 const CAND_CACHE_MASK: usize = CAND_CACHE_SIZE - 1;
 
-const FP_BITMAP_BITS: u32 = 24; // 16,777,216 bits = 2 MiB exact 24-bit pre-filter (~98% reject rate!)
-const FP_BITMAP_MASK: u32 = (1 << FP_BITMAP_BITS) - 1;
-const FP_BITMAP_U64S: usize = (1 << FP_BITMAP_BITS) / 64;
+const LEGACY_FP_BITMAP_U64S: usize = 1 << (24 - 6); // 2 MiB for legacy 27-bit MultiLevelMphf
+const MAX_COMPACT_BITMAP_LONGS: usize = 1 << (21 - 6); // 256 KiB cap for CompactMphf (LossyIntLookup)
+
+#[inline]
+fn compact_bitmap_long_count(key_count: usize) -> usize {
+    if key_count <= 8 {
+        return 1;
+    }
+    let highest = 1usize << (usize::BITS - 1 - (key_count - 1).leading_zeros());
+    (highest >> 2).clamp(1, MAX_COMPACT_BITMAP_LONGS)
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -454,21 +475,26 @@ impl DisambigScratch {
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn fast_lookup_parts(
     weights: &MphfI16WeightTableView<'_>,
-    fp_bitmap: &[u64; FP_BITMAP_U64S],
+    fp_bitmap: &[u64],
+    fp_mask: usize,
     parts: &[&str],
     prefix_hc: i32,
     suf_hc: i32,
     suf_u16_len: u16,
 ) -> f32 {
     if let Some(hc) = append_hc(prefix_hc, suf_hc, suf_u16_len) {
-        let fp27 = (hc as u32) & 0x07FF_FFFF;
-        let b = (fp27 & FP_BITMAP_MASK) as usize;
-        if (fp_bitmap[b >> 6] & (1u64 << (b & 63))) == 0 {
+        let fp = if weights.is_compact() {
+            hc as u32
+        } else {
+            (hc as u32) & 0x07FF_FFFF
+        };
+        if (fp_bitmap[((fp >> 6) as usize) & fp_mask] & (1u64 << (fp & 63))) == 0 {
             return 0.0;
         }
-        return weights.get_with_fp27(parts, fp27);
+        return weights.get_with_fp32(parts, fp);
     }
     weights.get_str_parts(parts)
 }
@@ -479,7 +505,8 @@ impl CandTemplate {
         r_ig_str: &str,
         is_end_or_dot: bool,
         weights: &MphfI16WeightTableView<'_>,
-        fp_bitmap: &[u64; FP_BITMAP_U64S],
+        fp_bitmap: &[u64],
+        fp_mask: usize,
         f22_weights: &[f32; 16],
     ) -> Rc<Self> {
         let (lemma_hc, lemma_u16_len) = java_hc_and_u16_len(tok);
@@ -507,11 +534,13 @@ impl CandTemplate {
             &[],
             weights,
             fp_bitmap,
+            fp_mask,
             f22_weights,
         );
         let c10b_score = fast_lookup_parts(
             weights,
             fp_bitmap,
+            fp_mask,
             &["10b:", tok],
             HC_10B_COLON,
             lemma_hc,
@@ -520,6 +549,7 @@ impl CandTemplate {
         let c10c_score = fast_lookup_parts(
             weights,
             fp_bitmap,
+            fp_mask,
             &["10c:", tok],
             HC_10C_COLON,
             lemma_hc,
@@ -554,8 +584,7 @@ impl CandTemplate {
             f9_prefix_hc,
             f17_prefix_hc,
             f15_part1_hc,
-            uni_non_init: base_uni,
-            uni_init: base_uni,
+            uni_variants: [base_uni; 4],
             c10b_score,
             c10c_score,
             is_non_begin_verb: false,
@@ -573,10 +602,12 @@ impl CandTemplate {
         graph: &LexiconGraph<'_>,
         fst: &MorphFstView<'_>,
         weights: &MphfI16WeightTableView<'_>,
-        fp_bitmap: &[u64; FP_BITMAP_U64S],
+        fp_bitmap: &[u64],
+        fp_mask: usize,
         f22_weights: &[f32; 16],
         proper_weight: f32,
         lower_proper_weight: f32,
+        use_input_proper_casing: bool,
     ) -> Rc<Self> {
         let lemma_cow = sa.item.lemma(graph);
         let lemma_ref = lemma_cow.as_ref();
@@ -639,19 +670,6 @@ impl CandTemplate {
         let is_proper = !is_special && sec_pos == SecondaryPos::ProperNoun;
         let is_verb = !is_special && sa.item.primary_pos(graph) == PrimaryPos::Verb;
 
-        let (first_upper_proper, first_lower_proper) = if is_proper {
-            let fc_opt = stem
-                .chars()
-                .next()
-                .or_else(|| sa.morphemes.iter().skip(1).find_map(|m| m.surface.chars().next()));
-            match fc_opt {
-                Some(fc) => (fc.is_uppercase(), fc.is_lowercase()),
-                None => (false, false),
-            }
-        } else {
-            (false, false)
-        };
-
         let base_uni = compute_base_uni_score(
             &r_ig,
             lemma_len,
@@ -664,41 +682,62 @@ impl CandTemplate {
             &igs_extra,
             weights,
             fp_bitmap,
+            fp_mask,
             f22_weights,
         );
         let lemma_in_rig = &r_ig[..lemma_len];
-        let (uni_init, uni_non_init) = if first_upper_proper {
-            (
+        let uni_variants = if !is_proper {
+            [base_uni; 4]
+        } else if !use_input_proper_casing {
+            let default_case = stem
+                .chars()
+                .next()
+                .or_else(|| sa.morphemes.iter().skip(1).find_map(|m| m.surface.chars().next()))
+                .map_or(CASE_NONE, |fc| {
+                    if fc.is_uppercase() {
+                        CASE_UPPER
+                    } else if fc.is_lowercase() {
+                        CASE_LOWER
+                    } else {
+                        CASE_NONE
+                    }
+                });
+            let u = if default_case == CASE_LOWER {
+                base_uni + lower_proper_weight
+            } else {
                 base_uni
-                    + fast_lookup_parts(
-                        weights,
-                        fp_bitmap,
-                        &["P:INIT_PROPER:", lemma_in_rig],
-                        HC_P_INIT_PROPER,
-                        lemma_hc,
-                        lemma_u16_len,
-                    ),
-                base_uni
-                    + proper_weight
-                    + fast_lookup_parts(
-                        weights,
-                        fp_bitmap,
-                        &["P:PROPER:", lemma_in_rig],
-                        HC_P_PROPER,
-                        lemma_hc,
-                        lemma_u16_len,
-                    ),
-            )
-        } else if first_lower_proper {
-            let u = base_uni + lower_proper_weight;
-            (u, u)
+            };
+            [u; 4]
         } else {
-            (base_uni, base_uni)
+            let uni_upper_non_init = base_uni
+                + proper_weight
+                + fast_lookup_parts(
+                    weights,
+                    fp_bitmap,
+                    fp_mask,
+                    &["P:PROPER:", lemma_in_rig],
+                    HC_P_PROPER,
+                    lemma_hc,
+                    lemma_u16_len,
+                );
+            let uni_lower = base_uni + lower_proper_weight;
+            let uni_upper_init = base_uni
+                + fast_lookup_parts(
+                    weights,
+                    fp_bitmap,
+                    fp_mask,
+                    &["P:INIT_PROPER:", lemma_in_rig],
+                    HC_P_INIT_PROPER,
+                    lemma_hc,
+                    lemma_u16_len,
+                );
+            [base_uni, uni_upper_non_init, uni_lower, uni_upper_init]
         };
 
         let c10b_score = fast_lookup_parts(
             weights,
             fp_bitmap,
+            fp_mask,
             &["10b:", lemma_in_rig],
             HC_10B_COLON,
             lemma_hc,
@@ -707,6 +746,7 @@ impl CandTemplate {
         let c10c_score = fast_lookup_parts(
             weights,
             fp_bitmap,
+            fp_mask,
             &["10c:", lemma_in_rig],
             HC_10C_COLON,
             lemma_hc,
@@ -758,8 +798,7 @@ impl CandTemplate {
             f9_prefix_hc,
             f17_prefix_hc,
             f15_part1_hc,
-            uni_non_init,
-            uni_init,
+            uni_variants,
             c10b_score,
             c10c_score,
             is_non_begin_verb: is_verb,
@@ -784,7 +823,8 @@ fn compute_base_uni_score(
     igs_inline: &[IgSpan; 4],
     igs_extra: &[IgSpan],
     weights: &MphfI16WeightTableView<'_>,
-    fp_bitmap: &[u64; FP_BITMAP_U64S],
+    fp_bitmap: &[u64],
+    fp_mask: usize,
     f22_weights: &[f32; 16],
 ) -> f32 {
     let f22_val = if ig_count < f22_weights.len() {
@@ -798,6 +838,7 @@ fn compute_base_uni_score(
     let mut base = fast_lookup_parts(
         weights,
         fp_bitmap,
+        fp_mask,
         &["4:", r_ig],
         HC_4_COLON,
         r_ig_hc,
@@ -805,6 +846,7 @@ fn compute_base_uni_score(
     ) + fast_lookup_parts(
         weights,
         fp_bitmap,
+        fp_mask,
         &["10:", lemma],
         HC_10_COLON,
         lemma_hc,
@@ -821,6 +863,7 @@ fn compute_base_uni_score(
             base += fast_lookup_parts(
                 weights,
                 fp_bitmap,
+                fp_mask,
                 &[F20_PREFIXES[k], ig_txt],
                 HC_20_PREFIXES[k],
                 sp.hc,
@@ -838,10 +881,12 @@ fn compute_base_uni_score(
 #[derive(Clone)]
 pub struct FastPerceptronDisambiguator<'a> {
     pub weights: MphfI16WeightTableView<'a>,
-    fp_bitmap: Rc<[u64; FP_BITMAP_U64S]>,
+    fp_bitmap: Rc<[u64]>,
+    fp_mask: usize,
     f22_weights: [f32; 16],
     proper_weight: f32,
     lower_proper_weight: f32,
+    use_input_proper_casing: bool,
     ends_verb_weight: f32,
     begin_ctx: CandRef,
     end_ctx: CandRef,
@@ -855,11 +900,15 @@ impl<'a> FastPerceptronDisambiguator<'a> {
     }
 
     pub fn from_weights(weights: MphfI16WeightTableView<'a>) -> Self {
-        let mut bm: Box<[u64; FP_BITMAP_U64S]> =
-            alloc::vec![0u64; FP_BITMAP_U64S].into_boxed_slice().try_into().unwrap();
+        let bm_longs = if weights.is_compact() {
+            compact_bitmap_long_count(weights.len())
+        } else {
+            LEGACY_FP_BITMAP_U64S
+        };
+        let fp_mask = bm_longs - 1;
+        let mut bm = alloc::vec![0u64; bm_longs];
         for &fp in weights.fingerprints() {
-            let b = (fp & FP_BITMAP_MASK) as usize;
-            bm[b >> 6] |= 1u64 << (b & 63);
+            bm[((fp >> 6) as usize) & fp_mask] |= 1u64 << (fp & 63);
         }
         let mut f22_weights = [0.0f32; 16];
         for (i, &k) in F22_KEYS.iter().enumerate() {
@@ -868,21 +917,42 @@ impl<'a> FastPerceptronDisambiguator<'a> {
 
         let proper_weight = weights.get_str_parts(&["P:PROPER"]);
         let lower_proper_weight = weights.get_str_parts(&["P:LOWER_PROPER"]);
+        let use_input_proper_casing = proper_weight != 0.0 || lower_proper_weight == 0.0;
         let ends_verb_weight = weights.get_str_parts(&["P:ENDSVERB"]);
         let begin_ctx = CandRef::new(
-            CandTemplate::from_special("<s>", "<s>+<s>", false, &weights, &bm, &f22_weights),
+            CandTemplate::from_special(
+                "<s>",
+                "<s>+<s>",
+                false,
+                &weights,
+                &bm,
+                fp_mask,
+                &f22_weights,
+            ),
             false,
+            CASE_NONE,
         );
         let end_ctx = CandRef::new(
-            CandTemplate::from_special("</s>", "</s>+</s>", true, &weights, &bm, &f22_weights),
+            CandTemplate::from_special(
+                "</s>",
+                "</s>+</s>",
+                true,
+                &weights,
+                &bm,
+                fp_mask,
+                &f22_weights,
+            ),
             false,
+            CASE_NONE,
         );
         Self {
             weights,
             fp_bitmap: Rc::from(bm),
+            fp_mask,
             f22_weights,
             proper_weight,
             lower_proper_weight,
+            use_input_proper_casing,
             ends_verb_weight,
             begin_ctx,
             end_ctx,
@@ -893,12 +963,16 @@ impl<'a> FastPerceptronDisambiguator<'a> {
     fn fast_get_2(&self, parts: &[&str], prefix_hc: Option<i32>, suf_hc: i32, suf_len: u16) -> f32 {
         if let Some(phc) = prefix_hc {
             if let Some(hc) = append_hc(phc, suf_hc, suf_len) {
-                let fp27 = (hc as u32) & 0x07FF_FFFF;
-                let b = (fp27 & FP_BITMAP_MASK) as usize;
-                if (self.fp_bitmap[b >> 6] & (1u64 << (b & 63))) == 0 {
+                let fp = if self.weights.is_compact() {
+                    hc as u32
+                } else {
+                    (hc as u32) & 0x07FF_FFFF
+                };
+                if (self.fp_bitmap[((fp >> 6) as usize) & self.fp_mask] & (1u64 << (fp & 63))) == 0
+                {
                     return 0.0;
                 }
-                return self.weights.get_with_fp27(parts, fp27);
+                return self.weights.get_with_fp32(parts, fp);
             }
         }
         self.weights.get_str_parts(parts)
@@ -969,6 +1043,7 @@ impl<'a> FastPerceptronDisambiguator<'a> {
         morph: &TurkishMorphology<'_>,
         sa: &SingleAnalysis,
         is_sentence_initial: bool,
+        input_case: u8,
         scratch: &mut DisambigScratch,
     ) -> CandRef {
         let sec_pos = sa.item.secondary_pos(&morph.graph);
@@ -976,13 +1051,13 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             let slot = mix_slot::<CAND_CACHE_BITS>(h);
             if let Some((ref k1, ref tpl1)) = scratch.cand_l1[slot] {
                 if *k1 == key {
-                    return CandRef::new(Rc::clone(tpl1), is_sentence_initial);
+                    return CandRef::new(Rc::clone(tpl1), is_sentence_initial, input_case);
                 }
             }
             let slot2 = (slot + 1) & CAND_CACHE_MASK;
             if let Some((ref k2, ref tpl2)) = scratch.cand_l1[slot2] {
                 if *k2 == key {
-                    return CandRef::new(Rc::clone(tpl2), is_sentence_initial);
+                    return CandRef::new(Rc::clone(tpl2), is_sentence_initial, input_case);
                 }
             }
             let created = CandTemplate::from_analysis(
@@ -991,26 +1066,28 @@ impl<'a> FastPerceptronDisambiguator<'a> {
                 &morph.fst,
                 &self.weights,
                 &self.fp_bitmap,
+                self.fp_mask,
                 &self.f22_weights,
                 self.proper_weight,
                 self.lower_proper_weight,
+                self.use_input_proper_casing,
             );
             scratch.cand_l1[slot2] = scratch.cand_l1[slot].take();
             scratch.cand_l1[slot] = Some((key, Rc::clone(&created)));
-            return CandRef::new(created, is_sentence_initial);
+            return CandRef::new(created, is_sentence_initial, input_case);
         }
 
         if let Some((rkey, rh)) = RuntimeCandKey::from_analysis(sa) {
             let slot = mix_slot::<RUNTIME_CAND_BITS>(rh);
             if let Some((ref k1, ref tpl1)) = scratch.runtime_cand_l1[slot] {
                 if *k1 == rkey {
-                    return CandRef::new(Rc::clone(tpl1), is_sentence_initial);
+                    return CandRef::new(Rc::clone(tpl1), is_sentence_initial, input_case);
                 }
             }
             let slot2 = (slot + 1) & RUNTIME_CAND_MASK;
             if let Some((ref k2, ref tpl2)) = scratch.runtime_cand_l1[slot2] {
                 if *k2 == rkey {
-                    return CandRef::new(Rc::clone(tpl2), is_sentence_initial);
+                    return CandRef::new(Rc::clone(tpl2), is_sentence_initial, input_case);
                 }
             }
             let created = CandTemplate::from_analysis(
@@ -1019,18 +1096,20 @@ impl<'a> FastPerceptronDisambiguator<'a> {
                 &morph.fst,
                 &self.weights,
                 &self.fp_bitmap,
+                self.fp_mask,
                 &self.f22_weights,
                 self.proper_weight,
                 self.lower_proper_weight,
+                self.use_input_proper_casing,
             );
             scratch.runtime_cand_l1[slot2] = scratch.runtime_cand_l1[slot].take();
             scratch.runtime_cand_l1[slot] = Some((rkey, Rc::clone(&created)));
-            return CandRef::new(created, is_sentence_initial);
+            return CandRef::new(created, is_sentence_initial, input_case);
         }
 
         if sa.is_unknown() && sa.stem() != "." && !sa.stem().starts_with('<') {
             if let Some(ref tpl) = scratch.unk_non_dot_tpl {
-                return CandRef::new(Rc::clone(tpl), is_sentence_initial);
+                return CandRef::new(Rc::clone(tpl), is_sentence_initial, input_case);
             }
             let created = CandTemplate::from_analysis(
                 sa,
@@ -1038,12 +1117,14 @@ impl<'a> FastPerceptronDisambiguator<'a> {
                 &morph.fst,
                 &self.weights,
                 &self.fp_bitmap,
+                self.fp_mask,
                 &self.f22_weights,
                 self.proper_weight,
                 self.lower_proper_weight,
+                self.use_input_proper_casing,
             );
             scratch.unk_non_dot_tpl = Some(Rc::clone(&created));
-            return CandRef::new(created, is_sentence_initial);
+            return CandRef::new(created, is_sentence_initial, input_case);
         }
 
         let created = CandTemplate::from_analysis(
@@ -1052,11 +1133,13 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             &morph.fst,
             &self.weights,
             &self.fp_bitmap,
+            self.fp_mask,
             &self.f22_weights,
             self.proper_weight,
             self.lower_proper_weight,
+            self.use_input_proper_casing,
         );
-        CandRef::new(created, is_sentence_initial)
+        CandRef::new(created, is_sentence_initial, input_case)
     }
 
     fn fill_word_candidates(
@@ -1067,22 +1150,29 @@ impl<'a> FastPerceptronDisambiguator<'a> {
         scratch: &mut DisambigScratch,
     ) {
         scratch.cur_cands_buf.clear();
+        let input_case = if self.use_input_proper_casing {
+            first_char_case(&wa.input)
+        } else {
+            CASE_NONE
+        };
         if wa.analyses.is_empty() {
             if wa.input != "." && !wa.input.starts_with('<') {
                 if let Some(ref tpl) = scratch.unk_non_dot_tpl {
-                    scratch
-                        .cur_cands_buf
-                        .push(CandRef::new(Rc::clone(tpl), is_sentence_initial));
+                    scratch.cur_cands_buf.push(CandRef::new(
+                        Rc::clone(tpl),
+                        is_sentence_initial,
+                        input_case,
+                    ));
                     return;
                 }
             }
             let unk = SingleAnalysis::unknown(&wa.input);
-            let c = self.get_or_build_cand(morph, &unk, is_sentence_initial, scratch);
+            let c = self.get_or_build_cand(morph, &unk, is_sentence_initial, input_case, scratch);
             scratch.cur_cands_buf.push(c);
             return;
         }
         for sa in &wa.analyses {
-            let c = self.get_or_build_cand(morph, sa, is_sentence_initial, scratch);
+            let c = self.get_or_build_cand(morph, sa, is_sentence_initial, input_case, scratch);
             scratch.cur_cands_buf.push(c);
         }
     }

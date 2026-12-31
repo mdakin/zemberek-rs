@@ -209,15 +209,17 @@ pub const FORBIDDEN_NON_TDK_STEMS: &[&str] = &[
     "hur", "idda", "iddaa", "ilüzyon", "inkilap", "insiyatif", "istakoz", "istibarat", "iyiniyet",
     "içiçe", "kabuled", "kabulet", "kabuletmek", "kacak", "kalörifer", "kanape", "kaparo",
     "karekter", "karnıbahar", "katalok", "katmadeğer", "katolog", "kiprik", "kirbit", "klavuz",
-    "klüp", "kolleksiyon", "komser", "konservatuar", "konteynır", "kurdela", "küsürat", "kıravat",
+    "klüp", "kolleksiyon", "komser", "konservatuar", "konteynır", "kulan", "kurdela", "küsürat",
+    "kıravat",
     "laboratuar", "mataryel", "maydonoz", "menapoz", "meraba", "meyva", "mode", "muhattap",
-    "müsayit", "mütahit", "müteahit", "onbir", "onbiraylık", "onbiraylığ", "onbirin", "onbirinci",
-    "orjinal", "pardesü", "parelel", "parlemento", "pekçok", "peşpeşe", "peşpeşel", "peşpeşele",
-    "postahane", "profösör", "proğram", "regülator", "repertuar", "sarfed", "sarfet", "sarfetmek",
-    "sarmısak", "sarmısağ", "sağol", "sağolmak", "sağolun", "simulasyon", "stajer", "sözed",
-    "sözet", "sözetmek", "süpriz", "sıradışı", "taahüt", "tabiki", "tastik", "tenefüs", "tereya",
-    "terked", "terket", "terketmek", "tesbit", "teşebbüz", "transistor", "traş", "vejeteryan",
-    "vericem", "yalnış", "yanlız", "yanyana", "yanısıra", "yapıcam", "yapıyom", "yinede",
+    "müsayit", "mütahit", "müteahit", "nebilen", "onbir", "onbiraylık", "onbiraylığ", "onbirin",
+    "onbirinci", "orjinal", "pardesü", "parelel", "parlemento", "pekçok", "pesed", "peset",
+    "pesetmek", "peşpeşe", "peşpeşel", "peşpeşele", "postahane", "profösör", "proğram",
+    "regülator", "repertuar", "sarfed", "sarfet", "sarfetmek", "sarmısak", "sarmısağ", "sağol",
+    "sağolmak", "sağolun", "simulasyon", "stajer", "sözed", "sözet", "sözetmek", "süpriz",
+    "sıradışı", "taahüt", "tabiki", "tastik", "tenefüs", "tereya", "terked", "terket",
+    "terketmek", "tesbit", "teşebbüz", "transistor", "traş", "vejeteryan", "vericem", "yalnış",
+    "yanlız", "yanyana", "yanısıra", "yapıcam", "yapıyom", "yinede", "yokol", "yokolmak",
     "yurtdış", "yurtdışı", "yurtiç", "yurtiçi", "yığıt", "zapted", "zaptet", "zaptetmek",
     "zerafet", "çiğbörek", "çiğböreğ", "çünki", "çünku", "ödünc", "önsöz", "üstüste", "ıklım",
     "ıskonto", "şarz", "şuan", "şuanda", "şöför",
@@ -241,8 +243,8 @@ pub const ZERO_FREQ_GHOST_COMMON_LEMMAS: &[&str] = &[
     "görgülenmek", "göyük", "gözevi", "gözleği", "gıldır", "halanlar", "halfa", "haydalamak",
     "haydatmak", "helikoit", "helikon", "hitan", "hışlamak", "imik", "ineç", "ipilemek", "ivgi",
     "kaballamak", "karkara", "karıntı", "kavrak", "kavraç", "kavzamak", "kaymaklanmak", "kaytak",
-    "kaçıntı", "kaşmer", "kebze", "kiniş", "kirtil", "kiyaset", "komot", "koçuşmak", "kullap",
-    "kurtçul", "kuşlak", "köseği", "köydeş", "köşeklemek", "küpeği", "kürit", "kıpık", "kısış",
+    "kaçıntı", "kaşmer", "kebze", "kiniş", "kirtil", "kiyaset", "komot", "koçuşmak", "kula",
+    "kullap", "kurtçul", "kuşlak", "köseği", "köydeş", "köşeklemek", "küpeği", "kürit", "kıpık", "kısış",
     "kığ", "kığı", "larp", "laski", "lezar", "lorta", "loça", "mahna", "maslup", "mefret",
     "mesame", "mevrut", "ofris", "olçum", "padalya", "paldım", "paraka", "pinel", "piyata",
     "potlanmak", "rakit", "rekiz", "reşme", "sakaf", "saloz", "sangılamak", "sarsık", "saykal",
@@ -324,6 +326,7 @@ const EXACT_SPLITS: &[(&str, &str)] = &[
     ("hoşçakalın", "hoşça kalın"),
     ("iyiki", "iyi ki"),
     ("içiçe", "iç içe"),
+    ("nebilen", "ne bilen"),
     ("onbir", "on bir"),
     ("onbirinci", "on birinci"),
     ("pekçok", "pek çok"),
@@ -371,8 +374,9 @@ pub fn is_domain_segment(lower_seg: &str) -> bool {
 }
 
 /// Seeds built-in 2023–2026 TDK 12th Edition lemmas, live-TDK official circumflexes, and
-/// canonical modern tech/Turkish brand proper nouns into `DynamicStemTrie`, then marks the
-/// current watermark as built-in so `clear_user_words` preserves them.
+/// canonical modern tech/Turkish brand proper nouns missing from `zemberek-nlp` 0.22.0's static
+/// lexicon into `DynamicStemTrie`, then marks the current watermark as built-in so
+/// `clear_user_words` preserves them.
 pub fn seed_builtin_modern_lexicon(trie: &mut DynamicStemTrie, bridge: &EntryBridgeView<'_>) {
     // 1. Live-TDK (2026 GTS) official circumflex lemmas missing from Zemberek's static lexicon
     for (lemma, ppos) in [
@@ -390,7 +394,7 @@ pub fn seed_builtin_modern_lexicon(trie: &mut DynamicStemTrie, bridge: &EntryBri
         let _ = trie.add_item(lemma, ppos, SecondaryPos::None, RootAttrMask::EMPTY, bridge);
     }
 
-    // 2. July 2023 TDK 12th Edition updates & high-value modern Turkish nouns/adjectives
+    // 2. July 2023 TDK 12th Edition updates & high-value modern Turkish nouns missing from static lexicon
     let voicing = RootAttrMask::EMPTY.with(RootAttribute::Voicing);
     let no_voicing = RootAttrMask::EMPTY.with(RootAttribute::NoVoicing);
     for (lemma, ppos, attrs) in [
@@ -398,42 +402,16 @@ pub fn seed_builtin_modern_lexicon(trie: &mut DynamicStemTrie, bridge: &EntryBri
         ("yakantop", PrimaryPos::Noun, no_voicing),
         ("akçaarmut", PrimaryPos::Noun, voicing),
         ("yörük", PrimaryPos::Noun, voicing),
+        ("naber", PrimaryPos::Interjection, RootAttrMask::EMPTY),
         ("sultanefendi", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("ünvan", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("farkındalık", PrimaryPos::Noun, voicing),
         ("sürdürülebilirlik", PrimaryPos::Noun, voicing),
         ("yazılımcılık", PrimaryPos::Noun, voicing),
-        ("ekosistem", PrimaryPos::Noun, RootAttrMask::EMPTY),
         ("dijitalleşme", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("çevrimiçi", PrimaryPos::Adjective, RootAttrMask::EMPTY),
-        ("çevrimdışı", PrimaryPos::Adjective, RootAttrMask::EMPTY),
         ("kapsayıcılık", PrimaryPos::Noun, voicing),
         ("karbonsuzlaşma", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("biyoçeşitlilik", PrimaryPos::Noun, voicing),
-        ("dezenformasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("inovasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("otomasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("optimizasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("regülasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("simülasyon", PrimaryPos::Noun, RootAttrMask::EMPTY),
         ("ölçeklenebilirlik", PrimaryPos::Noun, voicing),
         ("erişilebilirlik", PrimaryPos::Noun, voicing),
         ("kullanılabilirlik", PrimaryPos::Noun, voicing),
-        ("mikroişlemci", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("yarıiletken", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("blokzincir", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("fintek", PrimaryPos::Noun, no_voicing),
-        ("pandemi", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("varyant", PrimaryPos::Noun, no_voicing),
-        ("bilişsel", PrimaryPos::Adjective, RootAttrMask::EMPTY),
-        ("yönetişim", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("özyönetim", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("empatik", PrimaryPos::Adjective, no_voicing),
-        ("proaktif", PrimaryPos::Adjective, RootAttrMask::EMPTY),
-        ("interaktif", PrimaryPos::Adjective, RootAttrMask::EMPTY),
-        ("algoritmik", PrimaryPos::Adjective, no_voicing),
-        ("paydaş", PrimaryPos::Noun, RootAttrMask::EMPTY),
-        ("kapsayıcı", PrimaryPos::Adjective, RootAttrMask::EMPTY),
         ("arabulucu", PrimaryPos::Noun, RootAttrMask::EMPTY),
         ("arabuluculuk", PrimaryPos::Noun, voicing),
         ("uzlaştırmacı", PrimaryPos::Noun, RootAttrMask::EMPTY),
@@ -444,12 +422,9 @@ pub fn seed_builtin_modern_lexicon(trie: &mut DynamicStemTrie, bridge: &EntryBri
         let _ = trie.add_item(lemma, ppos, SecondaryPos::None, attrs, bridge);
     }
 
-    // 3. Modern tech, AI, banking, and Turkish industrial proper nouns & acronyms
+    // 3. Modern tech, AI, banking, pharma, and Turkish industrial proper nouns & acronyms
     for (lemma, pron, spos) in [
         ("DeepSeek", Some("dipsik"), SecondaryPos::ProperNoun),
-        ("AJet", Some("ajet"), SecondaryPos::ProperNoun),
-        ("OpenAI", Some("opıneyay"), SecondaryPos::ProperNoun),
-        ("ChatGPT", Some("çetcipti"), SecondaryPos::ProperNoun),
         ("Anthropic", Some("antropik"), SecondaryPos::ProperNoun),
         ("Claude", Some("klod"), SecondaryPos::ProperNoun),
         ("Enpara", Some("enpara"), SecondaryPos::ProperNoun),
@@ -457,14 +432,11 @@ pub fn seed_builtin_modern_lexicon(trie: &mut DynamicStemTrie, bridge: &EntryBri
         ("Trendyol", Some("trendyol"), SecondaryPos::ProperNoun),
         ("Hepsiburada", Some("hepsiburada"), SecondaryPos::ProperNoun),
         ("Getir", Some("getir"), SecondaryPos::ProperNoun),
+        ("Parol", Some("parol"), SecondaryPos::ProperNoun),
         ("Baykar", Some("baykar"), SecondaryPos::ProperNoun),
         ("Havelsan", Some("havelsan"), SecondaryPos::ProperNoun),
         ("Roketsan", Some("roketsan"), SecondaryPos::ProperNoun),
         ("WhatsApp", Some("vatsap"), SecondaryPos::ProperNoun),
-        ("YouTube", Some("yutup"), SecondaryPos::ProperNoun),
-        ("Instagram", Some("instagram"), SecondaryPos::ProperNoun),
-        ("TikTok", Some("tiktok"), SecondaryPos::ProperNoun),
-        ("LinkedIn", Some("linkdin"), SecondaryPos::ProperNoun),
         ("Spotify", Some("spotifay"), SecondaryPos::ProperNoun),
         ("Netflix", Some("netfliks"), SecondaryPos::ProperNoun),
         ("TOGG", Some("tog"), SecondaryPos::Abbreviation),
@@ -560,6 +532,14 @@ pub fn is_forbidden_non_tdk_analysis(
         if ending.chars().next().is_some_and(TurkishAlphabet::is_vowel) {
             return true;
         }
+    }
+    // Uncircumflexed nispet `-î` stems cannot take nominal case suffixes (`*cehennemide`, `*tarihide`)
+    if !TurkishAlphabet::contains_circumflex(surface)
+        && lemma.ends_with('î')
+        && !is_obsolete_tdk_circumflex_lemma(lemma.as_ref())
+        && !analysis.ending().is_empty()
+    {
+        return true;
     }
     // 2-letter musical notes / letter names stay bare-only (`*dülerle` rejected)
     stem.chars().count() == 2
@@ -920,8 +900,16 @@ pub fn rewrite_non_tdk_or_runon(
         ("sarfed", "sarf", "ed"),
         ("haket", "hak", "et"),
         ("haked", "hak", "ed"),
+        ("sözet", "söz", "et"),
+        ("sözed", "söz", "ed"),
+        ("peset", "pes", "et"),
+        ("pesed", "pes", "ed"),
+        ("yokol", "yok", "ol"),
     ];
     for &(bad_pref, w1, w2_stem) in PREFIX_SPLITS {
+        if bad_pref == "peset" && low.starts_with("peseta") {
+            continue;
+        }
         if let Some(tail) = low.strip_prefix(bad_pref) {
             let mut second = String::with_capacity(w2_stem.len() + tail.len());
             second.push_str(w2_stem);
@@ -935,6 +923,25 @@ pub fn rewrite_non_tdk_or_runon(
                     OrthographyRewriteKind::SplitMerge,
                     apply_input_casing(surface, &joined),
                 ));
+            }
+            for clitic in ["de", "da"] {
+                if let Some(sec_head) = second.strip_suffix(clitic) {
+                    if sec_head.chars().count() >= 3
+                        && is_strict_lower_morph_valid(sec_head, morph_strict, dynamic, scratch)
+                    {
+                        let mut joined =
+                            String::with_capacity(w1.len() + 2 + sec_head.len() + clitic.len());
+                        joined.push_str(w1);
+                        joined.push(' ');
+                        joined.push_str(sec_head);
+                        joined.push(' ');
+                        joined.push_str(clitic);
+                        return Some((
+                            OrthographyRewriteKind::SplitMerge,
+                            apply_input_casing(surface, &joined),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -993,9 +1000,11 @@ pub fn rewrite_non_tdk_or_runon(
         ("büsküvi", "bisküvi"),
         ("canbaz", "cambaz"),
         ("civa", "cıva"),
+        ("deil", "değil"),
         ("dekarasyon", "dekorasyon"),
         ("deodarant", "deodorant"),
         ("dersane", "dershane"),
+        ("diil", "değil"),
         ("dinazor", "dinozor"),
         ("distiribütör", "distribütör"),
         ("döküman", "doküman"),
@@ -1038,6 +1047,7 @@ pub fn rewrite_non_tdk_or_runon(
         ("kolleksiyon", "koleksiyon"),
         ("komser", "komiser"),
         ("konservatuar", "konservatuvar"),
+        ("kulan", "kullan"),
         ("kıravat", "kravat"),
         ("laboratuar", "laboratuvar"),
         ("mataryel", "materyal"),
@@ -1070,6 +1080,7 @@ pub fn rewrite_non_tdk_or_runon(
         ("vejeteryan", "vejetaryen"),
         ("yalnış", "yanlış"),
         ("yanlız", "yalnız"),
+        ("zanetiğm", "zannettiğim"),
         ("zerafet", "zarafet"),
         ("çiğbörek", "çibörek"),
         ("çiğböreğ", "çiböreğ"),
@@ -1145,6 +1156,64 @@ pub fn rewrite_non_tdk_or_runon(
                     OrthographyRewriteKind::SplitMerge,
                     apply_input_casing(surface, &split),
                 ));
+            }
+        }
+    }
+
+    // 7. Joined conjunction `ki` on finite / 1-edit vowel-dropped past verbs (`isterdmki -> isterdim ki`)
+    // and joined `-de/-da` clitic on accusative/possessed forms (`cehennemide -> cehennemi de`)
+    if !is_strict_lower_morph_valid(&low, morph_strict, dynamic, scratch) {
+        if !low.ends_with("daki")
+            && !low.ends_with("deki")
+            && !low.ends_with("taki")
+            && !low.ends_with("teki")
+        {
+            if let Some(head) = low.strip_suffix("ki") {
+                if let Some(past_base) = head
+                    .strip_suffix("dm")
+                    .map(|b| (b, 'd'))
+                    .or_else(|| head.strip_suffix("tm").map(|b| (b, 't')))
+                {
+                    let (stem_part, dt) = past_base;
+                    if stem_part.chars().count() >= 2 {
+                        for hv in ['i', 'ı', 'ü', 'u'] {
+                            let mut cand_head = String::with_capacity(stem_part.len() + 6);
+                            cand_head.push_str(stem_part);
+                            cand_head.push(dt);
+                            cand_head.push(hv);
+                            cand_head.push('m');
+                            if is_strict_lower_morph_valid(&cand_head, morph_strict, dynamic, scratch)
+                            {
+                                cand_head.push_str(" ki");
+                                return Some((
+                                    OrthographyRewriteKind::SplitMerge,
+                                    apply_input_casing(surface, &cand_head),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for (clitic, is_front_clitic) in [("de", true), ("da", false)] {
+            if let Some(head) = low.strip_suffix(clitic) {
+                if head.chars().count() >= 5 && head.ends_with(['i', 'ı', 'u', 'ü']) {
+                    let head_last_v = head.chars().rev().find(|&c| TurkishAlphabet::is_vowel(c));
+                    let front_head = matches!(head_last_v, Some('e' | 'i' | 'ö' | 'ü' | 'î'));
+                    if front_head == is_front_clitic
+                        && is_strict_lower_morph_valid(head, morph_strict, dynamic, scratch)
+                    {
+                        let mut split = String::with_capacity(head.len() + 1 + clitic.len());
+                        split.push_str(head);
+                        split.push(' ');
+                        split.push_str(clitic);
+                        return Some((
+                            OrthographyRewriteKind::SplitMerge,
+                            apply_input_casing(surface, &split),
+                        ));
+                    }
+                }
             }
         }
     }

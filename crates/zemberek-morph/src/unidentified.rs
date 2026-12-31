@@ -79,7 +79,7 @@ impl UnidentifiedTokenAnalyzer {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SingleAnalysis> {
-        if word.contains('\'') {
+        if TurkishAlphabet::contains_apostrophe(word) {
             Self::try_word_with_apostrophe(analyzer, word, spos, dynamic, scratch)
         } else if spos == SecondaryPos::ProperNoun || spos == SecondaryPos::Abbreviation {
             Vec::new()
@@ -289,9 +289,10 @@ impl UnidentifiedTokenAnalyzer {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SingleAnalysis> {
-        let (stem, ending) = match content.find('\'') {
-            Some(i) => (&content[..i], &content[i + 1..]),
-            None => (content, ""),
+        let normalized = TurkishAlphabet::normalize_apostrophe(content);
+        let (stem, ending) = match normalized.find('\'') {
+            Some(i) => (&normalized[..i], &normalized[i + 1..]),
+            None => (normalized.as_str(), ""),
         };
         let ss = stem.strip_suffix('.').unwrap_or(stem);
         let decimal = TurkishNumbers::roman_to_decimal(ss);
@@ -334,7 +335,7 @@ impl UnidentifiedTokenAnalyzer {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SingleAnalysis> {
-        let s = TurkishAlphabet::to_lower_tr(raw_token);
+        let s = TurkishAlphabet::normalize_apostrophe(&TurkishAlphabet::to_lower_tr(raw_token));
         let (stem, ending) = split_numeral_stem_ending(&s);
         let spos_list = classify_numeral(stem);
         if spos_list.is_empty() {

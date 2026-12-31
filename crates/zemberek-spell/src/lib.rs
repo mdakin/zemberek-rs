@@ -1011,6 +1011,12 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             }
         }
 
+        let prev_emitted = if stem_len > 0 {
+            Some(ctx.stem_buf[stem_len - 1])
+        } else {
+            None
+        };
+        let next_input = ctx.input.get(pos).copied();
         for e in edges {
             let child = e + 1;
             if !rem_matches_exact(self.stem_trie.rem_mask[child], rem) {
@@ -1024,7 +1030,7 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
                     stem_len + 1,
                     pos,
                     1,
-                    cost + omitted_char_cost(ec),
+                    cost + self.omitted_char_cost_ctx(ec, prev_emitted, next_input),
                     diacritic_diffs,
                     ctx,
                 );
@@ -1273,6 +1279,14 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             }
         }
 
+        let prev_emitted = if ending_len > 0 {
+            Some(ctx.ending_buf[ending_len - 1])
+        } else if stem_len > 0 {
+            Some(ctx.stem_buf[stem_len - 1])
+        } else {
+            None
+        };
+        let next_input = ctx.input.get(pos).copied();
         for e in edges {
             let child = e + 1;
             if !rem_matches_exact(self.ending_trie.rem_mask[child], rem) {
@@ -1291,7 +1305,7 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
                     ending_len + 1,
                     pos,
                     1,
-                    cost + omitted_char_cost(ec),
+                    cost + self.omitted_char_cost_ctx(ec, prev_emitted, next_input),
                     diacritic_diffs,
                     ctx,
                 );
@@ -1360,6 +1374,28 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
         } else {
             1.0
         }
+    }
+
+    #[inline(always)]
+    fn omitted_char_cost_ctx(
+        &self,
+        omitted_target_char: u16,
+        prev_emitted: Option<u16>,
+        next_input: Option<u16>,
+    ) -> f32 {
+        if self.modern_orthography {
+            if prev_emitted == Some(omitted_target_char) || next_input == Some(omitted_target_char)
+            {
+                return 0.52;
+            }
+            if is_vowel_u16(omitted_target_char)
+                && prev_emitted.is_some_and(|p| !is_vowel_u16(p))
+                && next_input.is_some_and(|n| !is_vowel_u16(n))
+            {
+                return 0.50;
+            }
+        }
+        omitted_char_cost(omitted_target_char)
     }
 }
 

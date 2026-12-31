@@ -84,6 +84,7 @@ function decodeIssues(exports, outLen) {
     const utf8End = view.getUint32(pos + 12, true);
     const kind = view.getUint8(pos + 16);
     const sugCount = view.getUint8(pos + 17);
+    const flags = view.getUint16(pos + 18, true);
     pos += 20;
     const suggestions = [];
     for (let s = 0; s < sugCount; s++) {
@@ -98,6 +99,7 @@ function decodeIssues(exports, outLen) {
       utf8Start,
       utf8End,
       kind,
+      flags,
       replacement: suggestions[0],
       suggestions,
     });
@@ -467,6 +469,90 @@ const emojiPara =
     ),
     "Hikâye, dükkân, mahkûm, ciddi, reklam, klasik, siyasi."
   );
+
+  // 6c. Browser feedback precision & recall regressions
+  for (const noFalsePos of [
+    "Bize yeni bir çözüm sun.",
+    "Nehrim ol gel ak yine.",
+    "Bugün bir meeting set edildi.",
+    "Gönderen: Zeynep Uslu",
+    "Date: 2 Ara 2026 Çar, Subject: Test, To: Ali",
+    "Naber nasılsın?",
+    "naber kanka",
+    "Parol içtim.",
+    "Tamam bende yeterince varsa göndereyim.",
+    "Senin için de aldım.",
+    "Geç saate kadar çalıştık.",
+  ]) {
+    assert.deepEqual(
+      checkWithMode(noFalsePos, false),
+      [],
+      `Expected 0 Studio false positives on: ${noFalsePos}`
+    );
+  }
+
+  for (const [rawSent, expectedNorm] of [
+    [
+      "braya giderken otobüsü diil metroyu kulan",
+      "buraya giderken otobüsü değil metroyu kullan",
+    ],
+    ["hayalere dalmış.", "hayallere dalmış."],
+    ["biraz afaladım", "biraz afalladım"],
+    ["gitme yoları arıyom", "gitme yolları arıyorum"],
+    ["okularda kampanyalar düzenledni", "okullarda kampanyalar düzenlendi"],
+    ["iznm olmadıgı için gidemiyorm", "iznim olmadığı için gidemiyorum"],
+    ["alabilceğiniz yerler türkieyde çokça var.", "alabileceğiniz yerler Türkiye'de çokça var."],
+    ["ben dha da düşecem", "ben daha da düşeceğim"],
+    ["ruzgar olmayı isterdmki eseyim", "rüzgar olmayı isterdim ki eseyim"],
+    ["bi daha sözetme özlemekten", "bir daha söz etme özlemekten"],
+    ["ne soran var nebilen", "ne soran var ne bilen"],
+    ["güxel elbiselerle dolaşmayı", "güzel elbiselerle dolaşmayı"],
+    ["buldumu zanetiğmde", "buldu mu zannettiğimde"],
+    [
+      "cennetide gördüm cehennemide. tutkuyuda gördüm pesetmeyide.",
+      "Cenneti de gördüm cehennemi de. Tutkuyu da gördüm pes etmeyi de.",
+    ],
+    ["artık başlar yokolmaya", "artık başlar yok olmaya"],
+    ["langfuse için biz de bir repo açacağı zda", "langfuse için biz de bir repo açacağız da"],
+    ["erken saate olunca katılmakta zorlandım", "erken saatte olunca katılmakta zorlandım"],
+    [
+      "hayat karmaşası için de ailesine vakit bulamamak",
+      "hayat karmaşası içinde ailesine vakit bulamamak",
+    ],
+    ["küçük bi oyun için de önemli kişi olmayı", "küçük bir oyun içinde önemli kişi olmayı"],
+    ["bu kalabalık için de yapa yanlız", "bu kalabalık içinde yapa yalnız"],
+    [
+      "asıl içim de için de yüzdüğüm bir deniz var.",
+      "asıl içimde içinde yüzdüğüm bir deniz var.",
+    ],
+    ["şahlanıp gitmek içim de var", "şahlanıp gitmek içimde var"],
+    ["savaş filmlerin de olurya", "savaş filmlerinde olur ya"],
+    ["senin için de aldım.", "senin için de aldım."],
+    ["tamam bende yeterince varsa göndereyim.", "tamam bende yeterince varsa göndereyim."],
+    ["Naber nasılsın?", "Naber nasılsın?"],
+  ]) {
+    const gotNorm = readOutStr(exports, exports.zmbk_normalize(writeInput(exports, rawSent)));
+    assert.equal(gotNorm, expectedNorm, `Normalize mismatch on: ${rawSent}`);
+  }
+
+  // Verify ISSUE_FLAG_HIGH_CONFIDENCE (bit 0) fires on unambiguous typos/TDK rules, never on clitics/colloquialisms/ambiguous pairs
+  const hcSample = "Yarın bende kitablar konrol yalnış birşey geliyom hayalere daldım.";
+  const hcIssues = checkWithMode(hcSample, false);
+  const hcByRaw = new Map(hcIssues.map((i) => [i.raw, i]));
+  for (const mustAuto of ["kitablar", "konrol", "yalnış", "birşey"]) {
+    assert.equal(
+      (hcByRaw.get(mustAuto)?.flags ?? 0) & 1,
+      1,
+      `Expected ISSUE_FLAG_HIGH_CONFIDENCE=1 on '${mustAuto}'`
+    );
+  }
+  for (const mustNotAuto of ["bende", "geliyom", "hayalere"]) {
+    assert.equal(
+      (hcByRaw.get(mustNotAuto)?.flags ?? 0) & 1,
+      0,
+      `Expected ISSUE_FLAG_HIGH_CONFIDENCE=0 on contextual/colloquial/ambiguous '${mustNotAuto}'`
+    );
+  }
 }
 
 // 7. 20-word paragraph check latency + 100,000-sentence ZERO-LEAK stress test!

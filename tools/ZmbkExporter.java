@@ -31,6 +31,7 @@ import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import zemberek.core.compression.LossyIntLookup;
 import zemberek.core.data.CompressedWeights;
+import zemberek.core.hash.CompactMphf;
 import zemberek.core.hash.MultiLevelMphf;
 import zemberek.core.io.IOUtil;
 import zemberek.core.text.TextIO;
@@ -2099,13 +2100,30 @@ public class ZmbkExporter {
       }
     }
 
-    private final MultiLevelMphf mphf;
+    private static int pow31(int exp) {
+      if (exp < POW31.length) {
+        return POW31[exp];
+      }
+      int base = 31;
+      int result = 1;
+      int e = exp;
+      while (e > 0) {
+        if ((e & 1) != 0) {
+          result *= base;
+        }
+        base *= base;
+        e >>>= 1;
+      }
+      return result;
+    }
+
+    private final CompactMphf mphf;
     private final float scale;
     private final int[] fingerprints;
     private final short[] qweights;
 
     QuantizedAmbiguityLookup(
-        MultiLevelMphf mphf, float scale, int[] fingerprints, short[] qweights) {
+        CompactMphf mphf, float scale, int[] fingerprints, short[] qweights) {
       super(null);
       this.mphf = mphf;
       this.scale = scale;
@@ -2120,83 +2138,87 @@ public class ZmbkExporter {
 
     @Override
     public float get(String key) {
-      int fp27 = key.hashCode() & 0x07FF_FFFF;
+      int fp = key.hashCode();
       int idx = mphf.get(key);
-      return fingerprints[idx] == fp27 ? qweights[idx] * scale : 0f;
+      return fingerprints[idx] == fp ? qweights[idx] * scale : 0f;
     }
 
     @Override
     public float get(String prefix, String suffix) {
-      int sLen = suffix.length();
-      int fp27 =
-          sLen < POW31.length
-              ? ((prefix.hashCode() * POW31[sLen] + suffix.hashCode()) & 0x07FF_FFFF)
-              : ((prefix + suffix).hashCode() & 0x07FF_FFFF);
+      int fp = prefix.hashCode() * pow31(suffix.length()) + suffix.hashCode();
       int idx = mphf.get(prefix, suffix);
-      return fingerprints[idx] == fp27 ? qweights[idx] * scale : 0f;
+      return fingerprints[idx] == fp ? qweights[idx] * scale : 0f;
     }
 
     @Override
     public float get(String p1, String p2, String p3) {
-      int len2 = p2.length();
-      int len3 = p3.length();
-      int fp27 =
-          (len2 < POW31.length && len3 < POW31.length)
-              ? (((p1.hashCode() * POW31[len2] + p2.hashCode()) * POW31[len3] + p3.hashCode())
-                  & 0x07FF_FFFF)
-              : ((p1 + p2 + p3).hashCode() & 0x07FF_FFFF);
+      int fp =
+          (p1.hashCode() * pow31(p2.length()) + p2.hashCode()) * pow31(p3.length())
+              + p3.hashCode();
       int idx = mphf.get(p1, p2, p3);
-      return fingerprints[idx] == fp27 ? qweights[idx] * scale : 0f;
+      return fingerprints[idx] == fp ? qweights[idx] * scale : 0f;
+    }
+
+    @Override
+    public float get(String p1, String p2, String p3, String p4) {
+      int h = p1.hashCode() * pow31(p2.length()) + p2.hashCode();
+      h = h * pow31(p3.length()) + p3.hashCode();
+      int fp = h * pow31(p4.length()) + p4.hashCode();
+      int idx = mphf.get(p1, p2, p3, p4);
+      return fingerprints[idx] == fp ? qweights[idx] * scale : 0f;
     }
   }
 
-  private static byte[] serializeMphfI16(
-      MultiLevelMphf mphf, float scale, int[] fingerprints, short[] qweights) throws Exception {
-    Object[] levels = (Object[]) getField(mphf, "hashLevelData");
+  private static byte[] serializeCompactMphfI16(
+      CompactMphf mphf, float scale, int[] fingerprints, short[] qweights) throws Exception {
+    Object[] levels = (Object[]) getField(mphf, "levels");
     int count = qweights.length;
     int levelCount = levels.length;
-    int totalFailed = 0;
+    int totalRemap = 0;
     int totalSeeds = 0;
 
     int[] keyAmounts = new int[levelCount];
     int[] bucketAmounts = new int[levelCount];
+    int[] levelSalts = new int[levelCount];
     int[] seedOffsets = new int[levelCount];
-    int[] failedOffsets = new int[levelCount];
+    int[] remapOffsets = new int[levelCount];
     byte[][] seedArrays = new byte[levelCount][];
-    int[][] failedArrays = new int[levelCount][];
+    int[][] remapArrays = new int[levelCount][];
 
     for (int i = 0; i < levelCount; i++) {
       Object lvl = levels[i];
       keyAmounts[i] = (Integer) getField(lvl, "keyAmount");
       bucketAmounts[i] = (Integer) getField(lvl, "bucketAmount");
-      seedArrays[i] = (byte[]) getField(lvl, "bucketHashSeedValues");
-      failedArrays[i] = (int[]) getField(lvl, "failedIndexes");
+      levelSalts[i] = (Integer) getField(lvl, "levelSalt");
+      seedArrays[i] = (byte[]) getField(lvl, "seeds");
+      int[] remap = (int[]) getField(lvl, "remap");
+      remapArrays[i] = remap != null ? remap : new int[0];
       seedOffsets[i] = totalSeeds;
-      failedOffsets[i] = totalFailed;
+      remapOffsets[i] = totalRemap;
       totalSeeds += seedArrays[i].length;
-      totalFailed += failedArrays[i].length;
+      totalRemap += remapArrays[i].length;
     }
 
     int byteLen =
-        24 + levelCount * 24 + totalFailed * 4 + count * 4 + count * 2 + totalSeeds;
+        24 + levelCount * 24 + totalRemap * 4 + count * 4 + count * 2 + totalSeeds;
     ByteBuffer buf = ByteBuffer.allocate(byteLen).order(ByteOrder.LITTLE_ENDIAN);
     buf.putInt(count);
     buf.putInt(levelCount);
-    buf.putInt(totalFailed);
+    buf.putInt(totalRemap);
     buf.putInt(totalSeeds);
     buf.putFloat(scale);
-    buf.putInt(0);
+    buf.putInt(1); // MPHF_I16_FORMAT_COMPACT
     for (int i = 0; i < levelCount; i++) {
       buf.putInt(keyAmounts[i]);
       buf.putInt(bucketAmounts[i]);
       buf.putInt(seedOffsets[i]);
-      buf.putInt(failedOffsets[i]);
-      buf.putInt(failedArrays[i].length);
-      buf.putInt(0);
+      buf.putInt(remapOffsets[i]);
+      buf.putInt(remapArrays[i].length);
+      buf.putInt(levelSalts[i]);
     }
     for (int i = 0; i < levelCount; i++) {
-      for (int f : failedArrays[i]) {
-        buf.putInt(f);
+      for (int r : remapArrays[i]) {
+        buf.putInt(r);
       }
     }
     for (int fp : fingerprints) {
@@ -2216,7 +2238,7 @@ public class ZmbkExporter {
     try (var dis = IOUtil.getDataInputStream(FastPerceptronAmbiguityResolver.DEFAULT_MODEL_RESOURCE)) {
       rawLookup = LossyIntLookup.deserialize(dis);
     }
-    MultiLevelMphf mphf = (MultiLevelMphf) getField(rawLookup, "mphf");
+    CompactMphf mphf = (CompactMphf) getField(rawLookup, "mphf");
     int[] data = (int[]) getField(rawLookup, "data");
     int count = data.length / 2;
 
@@ -2224,7 +2246,7 @@ public class ZmbkExporter {
     int[] fps = new int[count];
     float maxAbs = 1e-6f;
     for (int i = 0; i < count; i++) {
-      fps[i] = data[i * 2] & 0x07FF_FFFF;
+      fps[i] = data[i * 2];
       float v = Float.intBitsToFloat(data[i * 2 + 1]);
       vals[i] = v;
       float av = Math.abs(v);
@@ -2239,7 +2261,7 @@ public class ZmbkExporter {
       qweights[i] = (short) Math.max(-32767, Math.min(32767, q));
     }
 
-    byte[] secBytes = serializeMphfI16(mphf, scale, fps, qweights);
+    byte[] secBytes = serializeCompactMphfI16(mphf, scale, fps, qweights);
     QuantizedAmbiguityLookup qLookup = new QuantizedAmbiguityLookup(mphf, scale, fps, qweights);
     return new AmbigQwtBundle(count, secBytes, qLookup);
   }
@@ -2971,7 +2993,7 @@ public class ZmbkExporter {
     CharacterHarmonyModel charModel = dm.characterModel();
     QuantizedWeightTable sentWeights = dm.sentenceWeights();
 
-    Set<String> foreignKeepSet = (Set<String>) getField(priors, "foreignKeepWords");
+    Iterable<String> foreignKeepSet = (Iterable<String>) getField(priors, "foreignKeepWords");
     Map<String, LexiconPriors.ConfusionSet> commonMap =
         (Map<String, LexiconPriors.ConfusionSet>) getField(priors, "confusionMap");
     Map<String, LexiconPriors.ConfusionSet> properMap =
@@ -2988,7 +3010,10 @@ public class ZmbkExporter {
             Arrays.compareUnsigned(
                 a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
 
-    List<String> foreignSorted = new ArrayList<>(foreignKeepSet);
+    List<String> foreignSorted = new ArrayList<>();
+    for (String fk : foreignKeepSet) {
+      foreignSorted.add(fk);
+    }
     foreignSorted.sort(utf8Order);
 
     List<String> commonKeys = new ArrayList<>(commonMap.keySet());

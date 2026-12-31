@@ -567,17 +567,21 @@ impl<'a> TurkishMorphology<'a> {
             return Vec::new();
         }
         let stem_raw = &word[..index];
-        let stem = TurkishAlphabet::normalize_circumflex(&TurkishAlphabet::normalize(
-            &stem_raw.replace('\'', ""),
-        ));
+        let stem = normalize_apostrophe_stem(stem_raw);
         let without_quote = word.replace('\'', "");
         let parses = self.analyzer().analyze(&without_quote, dynamic, scratch);
         let p3sg_id = self.fst.header.p3sg_morpheme_id;
+        let ignore_diacritics = self.config.ignore_diacritics;
         parses
             .into_iter()
             .filter(|a| {
                 a.item.primary_pos(&self.graph) == PrimaryPos::Noun
-                    && (a.contains_morpheme(p3sg_id) || a.stem() == stem)
+                    && (a.contains_morpheme(p3sg_id)
+                        || if ignore_diacritics {
+                            TurkishAlphabet::equals_ignore_diacritics(a.stem(), &stem)
+                        } else {
+                            a.stem() == stem
+                        })
             })
             .collect()
     }
@@ -593,7 +597,7 @@ impl<'a> TurkishMorphology<'a> {
         if index == 0 || index + 1 >= normalized.len() {
             return false;
         }
-        let stem = TurkishAlphabet::normalize(&normalized[..index].replace('\'', ""));
+        let stem = normalize_apostrophe_stem(&normalized[..index]);
         let mut has_direct_common = false;
         for a in result {
             let spos = a.item.secondary_pos(&self.graph);
@@ -637,6 +641,21 @@ fn is_pure_lower_tr_word(word: &str) -> bool {
     word[i..]
         .chars()
         .all(|c| c.is_ascii_lowercase() || matches!(c, 'ç' | 'ğ' | 'ı' | 'ö' | 'ş' | 'ü'))
+}
+
+fn normalize_apostrophe_stem(raw_stem: &str) -> String {
+    let low = TurkishAlphabet::to_lower_tr(raw_stem);
+    let mut out = String::with_capacity(low.len());
+    for c in low.chars() {
+        if matches!(
+            c,
+            '\'' | '`' | '\u{0091}' | '\u{0092}' | '\u{00B4}' | '\u{2018}' | '\u{2019}' | '\u{2032}'
+        ) {
+            continue;
+        }
+        out.push(TurkishAlphabet::normalize_circumflex_char(c));
+    }
+    out
 }
 
 fn normalize_preserving_circumflex(word: &str) -> String {

@@ -1684,17 +1684,21 @@ fn add_detached_word_two_token_merges<'a>(
     let t2_low = t2.lower.as_str();
     let t1_surf_chars = u16_len(&t1.surface);
 
+    let modern = gen.spell_checker.modern_orthography();
+    let is_lower_dha = modern && t1.shape == CasingShape::Lower && t1_low == "dha";
     let is_short_upper_acro = t1.shape == CasingShape::Upper
         && !sentence_all_caps
         && (2..=5).contains(&t1_surf_chars)
         && !gen.morph.has_regular_strict_analysis(t1_low, dynamic, scratch);
-    let is_known_acronym = gen.knowledge.is_known_acronym_stem(t1_low) || is_short_upper_acro;
-    let is_proper_or_acronym = is_known_acronym
-        || gen.knowledge.is_known_proper_or_acronym_stem(t1_low)
-        || gen.morph.is_strict_proper_or_abbr_only(t1_low, dynamic, scratch)
-        || (!cap_here
-            && t1.shape == CasingShape::Title
-            && !gen.morph.has_regular_strict_analysis(t1_low, dynamic, scratch));
+    let is_known_acronym =
+        (!is_lower_dha && gen.knowledge.is_known_acronym_stem(t1_low)) || is_short_upper_acro;
+    let is_proper_or_acronym = !is_lower_dha
+        && (is_known_acronym
+            || gen.knowledge.is_known_proper_or_acronym_stem(t1_low)
+            || gen.morph.is_strict_proper_or_abbr_only(t1_low, dynamic, scratch)
+            || (!cap_here
+                && t1.shape == CasingShape::Title
+                && !gen.morph.has_regular_strict_analysis(t1_low, dynamic, scratch)));
 
     let is_loc_or_abl = is_loc_or_abl_particle(t2_low);
     let t1_chars = u16_len(t1_low);
@@ -1973,6 +1977,70 @@ fn add_detached_word_two_token_merges<'a>(
                     dynamic,
                     scratch,
                 ));
+            }
+        }
+
+        // Misplaced space inside inflection + `-da/-de` clitic (`açacağı zda -> açacağız da`)
+        if modern
+            && t1_chars >= 3
+            && (3..=4).contains(&u16_len(t2_low))
+            && !gen.morph.has_regular_strict_analysis(t2_low, dynamic, scratch)
+        {
+            if let Some(suf_pref) = t2_low
+                .strip_suffix("da")
+                .or_else(|| t2_low.strip_suffix("de"))
+                .or_else(|| t2_low.strip_suffix("ta"))
+                .or_else(|| t2_low.strip_suffix("te"))
+            {
+                if !suf_pref.is_empty() {
+                    let mut w1_low = String::with_capacity(t1_low.len() + suf_pref.len());
+                    w1_low.push_str(t1_low);
+                    w1_low.push_str(suf_pref);
+                    let w1_cnt = gen.knowledge.clean_lm.unigram_count(&w1_low);
+                    if w1_cnt >= 5
+                        && gen.morph.has_regular_strict_analysis(&w1_low, dynamic, scratch)
+                    {
+                        let clitic = harmonized_de_da_clitic(&w1_low);
+                        let mut re_low = String::with_capacity(w1_low.len() + 1 + clitic.len());
+                        re_low.push_str(&w1_low);
+                        re_low.push(' ');
+                        re_low.push_str(clitic);
+                        let w1_surf = truecase_from_first(
+                            gen,
+                            t1,
+                            &w1_low,
+                            cap_here,
+                            sentence_all_caps,
+                            noisy_only_ctx,
+                            dynamic,
+                            scratch,
+                        );
+                        let clitic_surf = if sentence_all_caps {
+                            tr_upper(clitic)
+                        } else {
+                            String::from(clitic)
+                        };
+                        let mut re_surf =
+                            String::with_capacity(w1_surf.len() + 1 + clitic_surf.len());
+                        re_surf.push_str(&w1_surf);
+                        re_surf.push(' ');
+                        re_surf.push_str(&clitic_surf);
+                        out_arcs.push(gen.build_direct_arc(
+                            i,
+                            i + 2,
+                            re_surf,
+                            re_low,
+                            SRC_COMPOUND_MERGE | SRC_CLITIC_SPLIT,
+                            0.0,
+                            ln_f64(1.0 + (w1_cnt as f64)) as f32,
+                            0.90,
+                            0.18,
+                            0,
+                            dynamic,
+                            scratch,
+                        ));
+                    }
+                }
             }
         }
     }
